@@ -20,7 +20,7 @@ const WA          = "5596991219866";
 const CATALOG_URL = "https://glamour-shoes.vercel.app";
 const SHEET_ID    = "175ba3frE1EriUa3HR_TtezaOLjg4IM0Ssbr4Q7In9OU";
 const PINK        = "#e91e8c";
-const APP_VERSION = "2026-11-28natal";  // mude a cada publicação: aparelhos com versão antiga recebem aviso
+const APP_VERSION = "2026-11-28b";  // mude a cada publicação: aparelhos com versão antiga recebem aviso
 // Grade padrão ao cadastrar produto novo (só preenche, dá para ajustar antes de salvar)
 const GRADE_PADRAO={
   Feminino: {"34":1,"35":2,"36":3,"37":3,"38":2,"39":1},
@@ -887,9 +887,7 @@ function buildProductCard(p){
         style:{width:"100%",padding:"9px 0",borderRadius:"30px",fontSize:"13px",
                background:hasStock?PINK:"#ccc",color:"#fff"},
         onclick:()=>addToCart(p,sel.size,sel.qty||1)},
-        hasStock?"Adicionar ao Carrinho":"Sem Estoque"),
-      fotos.length?ce("button",{class:"baixar-btn",onclick:e=>baixarFotosProduto(p,e.currentTarget)},
-        fotos.length>1?`Baixar fotos (${fotos.length})`:"Baixar foto"):null
+        hasStock?"Adicionar ao Carrinho":"Sem Estoque")
     )
   );
 }
