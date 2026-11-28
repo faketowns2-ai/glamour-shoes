@@ -40,6 +40,8 @@ const priceOf     = p => VAREJO ? (+p.varejo||0) : atacadoOf(p);
 // BLACK FRIDAY: para desligar, troque ativo:true por false. Desliga sozinho após "fim".
 const BF = { ativo:false, fim:"2026-11-27T23:59:59-03:00" };
 const bfOn = () => BF.ativo && Date.now() < new Date(BF.fim).getTime();
+// PIXEL DA META (Facebook/Instagram Ads): cole o número do pixel entre as aspas. Vazio = desligado.
+const PIXEL_ID = "";
 // NATAL: tema natalino no catálogo e na loja (não afeta o Admin). Para desligar, troque ativo:true por false.
 // Até "natal" mostra a contagem regressiva; depois vira "Boas Festas" e desliga sozinho após "fim".
 const NATAL = { ativo:true, natal:"2026-12-25T00:00:00-03:00", fim:"2027-01-06T23:59:59-03:00" };
@@ -627,7 +629,43 @@ function buildHeader(){
   );
 }
 
-function go(v){ S.view=v; render(); }
+function go(v){
+  if(v==="checkout"&&S.view!=="checkout"&&S.cart.length) px("InitiateCheckout",pxCarrinho());
+  S.view=v; render();
+}
+// ─── PIXEL DA META ───────────────────────────────────────────────────────────
+// Só roda na loja (catálogo e /varejo). Admin, painel e cadastro de afiliado não são rastreados.
+const PX_ON = !!PIXEL_ID && !PAINEL_AFI && !CADASTRO_AFI;
+if(PX_ON){
+  !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+  n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+  document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init',PIXEL_ID);
+  fbq('track','PageView');
+}
+function px(evento,dados,id){
+  if(!PX_ON||!window.fbq||String(S.view).startsWith("admin")) return;
+  try{ fbq('track',evento,{currency:"BRL",...(dados||{}),tipo_loja:VAREJO?"varejo":"atacado"},id?{eventID:String(id)}:undefined); }catch(e){}
+}
+// dados do cliente para a Meta encontrar a pessoa (a própria Meta criptografa antes de enviar)
+function pxCliente(nome,fone){
+  if(!PX_ON||!window.fbq) return;
+  const k=phoneKey(fone), n=String(nome||"").trim().toLowerCase().split(/\s+/);
+  try{ fbq('init',PIXEL_ID,{ph:k?"55"+k:undefined,fn:n[0]||undefined,ln:n.length>1?n[n.length-1]:undefined,country:"br"}); }catch(e){}
+}
+const pxItens=itens=>({content_type:"product",
+  content_ids:itens.map(i=>String(i.code||i.pid||i.name)),
+  contents:itens.map(i=>({id:String(i.code||i.pid||i.name),quantity:+i.qty||1,item_price:+i.price||0})),
+  num_items:itens.reduce((s,i)=>s+(+i.qty||1),0),
+  value:Math.round(itens.reduce((s,i)=>s+(+i.price||0)*(+i.qty||1),0)*100)/100});
+const pxCarrinho=()=>pxItens(S.cart);
+const pxVistos=new Set();
+function pxVerProduto(p){
+  if(!p||pxVistos.has(p.id)) return; pxVistos.add(p.id);
+  px("ViewContent",{content_type:"product",content_ids:[String(p.code||p.id)],content_name:p.name,content_category:p.gender,value:priceOf(p)});
+}
 // clicar na logo Glamour Shoes leva de volta ao catálogo, de qualquer tela
 function irCatalogo(){ S.view="catalog"; render(); window.scrollTo({top:0,behavior:"smooth"}); }
 const logoProps=extra=>({role:"link",tabindex:"0",title:"Voltar ao catálogo",
@@ -747,6 +785,7 @@ function setHl(i){
   const c=box.querySelector(".hl-count"); if(c) c.textContent=`${String(S.hlIdx+1).padStart(2,"0")} / ${String(n).padStart(2,"0")}`;
 }
 function verProduto(id){
+  pxVerProduto(S.products.find(x=>String(x.id)===String(id)));
   const vai=()=>{ const el=document.getElementById("prod-"+id); if(!el) return false;
     el.scrollIntoView({behavior:"smooth",block:"center"}); el.classList.remove("hl-flash"); void el.offsetWidth; el.classList.add("hl-flash"); return true; };
   if(!vai()){ S.fText="";S.fGender="";S.fSize="";S.fPrice="all";S.fPromo=false; render(); setTimeout(vai,60); }
@@ -833,7 +872,7 @@ function buildProductCard(p){
           return ce("button",{
             class:"sz-btn"+(on?" on":"")+(zero?" out":""),
             disabled:zero,
-            onclick:()=>{ if(!zero){S.sel[p.id]={...sel,size:s};render();} }
+            onclick:()=>{ if(!zero){pxVerProduto(p);S.sel[p.id]={...sel,size:s};render();} }
           },s);
         })
       ),
@@ -973,6 +1012,7 @@ function addToCart(p,size,qty){
   if(ex) ex.qty=nq;
   else S.cart.push({key,pid:p.id,name:p.name,code:p.code,image:p.image,size,qty,price:priceOf(p),cost:p.cost});
   S.sel[p.id]={size:"",qty:1};
+  px("AddToCart",{...pxItens([{code:p.code,pid:p.id,name:p.name,qty,price:priceOf(p)}]),content_name:p.name});
   toast("Adicionado ao carrinho!"); render();
 }
 
@@ -1136,6 +1176,8 @@ async function doFinalize(){
   S.busy=false;
   if(!d.ok&&d.error&&!/conexão/i.test(d.error)){ render(); return toast(d.error,4500); }
   const total=d.ok?d.total:S.cart.reduce((s,i)=>s+i.price*i.qty,0);
+  pxCliente(S.cName,S.cPhone);
+  px("Lead",{...pxCarrinho(),value:+total||0,content_name:"Pedido pelo WhatsApp"},d.ok&&d.id?"pedido-"+d.id:"");
   const lines=S.cart.map(i=>`• ${i.name} | Nº ${i.size} | Qtd: ${i.qty} | ${fmt(i.price*i.qty)}`).join("\n");
   const ref=getRef();
   const prazo=d.ok&&d.reservaAte?fmtPrazo(d.reservaAte):"";
@@ -1152,6 +1194,8 @@ const _eErr=endErro(); if(_eErr) return toast(_eErr,4500);
   if(S.busy) return; S.busy=true; render();
   const d=await _call({action:"checkout",...cartPayload()});
   if(!d.ok||!d.url){ S.busy=false; render(); return toast(d.error||"Não foi possível gerar o pagamento.",4500); }
+  pxCliente(S.cName,S.cPhone);
+  px("AddPaymentInfo",{...pxCarrinho(),value:+d.total||0},"pag-"+d.id);
   lsSet("gs_lastorder",{id:d.id,total:d.total,client:S.cName,phone:phoneKey(S.cPhone),
     items:S.cart.map(i=>({name:i.name,size:i.size,qty:i.qty,price:i.price}))});
   location.href=d.url;
@@ -1173,7 +1217,16 @@ async function checkPaymentReturn(){
     await new Promise(r=>setTimeout(r,3000));
   }
   S.payResult={state:d.ok&&d.paid?"paid":"pending",id:nsu,order:d.order||lsGet("gs_lastorder",null),receipt:args.receipt_url,args};
+  if(S.payResult.state==="paid") pxCompra(S.payResult);
   render();
+}
+// Purchase: uma vez por pedido (o eventID evita contar duas vezes se a pessoa recarregar a página)
+function pxCompra(r){
+  const o=r.order||{}, ja=lsGet("gs_px_compras",[]);
+  if(ja.includes(String(r.id))) return;
+  if(o.client||o.phone) pxCliente(o.client,o.phone);
+  px("Purchase",{...pxItens((o.items||[]).map(i=>({name:i.name,qty:i.qty,price:i.price}))),value:+o.total||0},"compra-"+r.id);
+  lsSet("gs_px_compras",[...ja,String(r.id)].slice(-50));
 }
 function buildPaid(){
   const r=S.payResult||{state:"checking"};
@@ -1198,7 +1251,7 @@ const msg=`*Pedido PAGO Glamour❤️Shoes* #${r.id}\n\n${o?`Cliente: ${o.client
       style:{width:"100%",padding:"13px 0",borderRadius:"30px",background:"#25d366",color:"#fff",textDecoration:"none",marginBottom:"10px"}},"📲 Combinar entrega no WhatsApp")
       :ce("button",{class:"btn",style:{width:"100%",padding:"13px 0",borderRadius:"30px",background:PINK,color:"#fff",marginBottom:"10px"},
         onclick:async()=>{S.payResult.state="checking";render();const d=await _call(r.args);
-          S.payResult={...r,state:d.ok&&d.paid?"paid":"pending",order:d.order||r.order};render();}},"🔄 Verificar de novo"),
+          S.payResult={...r,state:d.ok&&d.paid?"paid":"pending",order:d.order||r.order};if(S.payResult.state==="paid") pxCompra(S.payResult);render();}},"🔄 Verificar de novo"),
     ce("button",{class:"btn",style:{width:"100%",padding:"11px 0",borderRadius:"30px",background:"#eee",color:"#1a1a2e"},
       onclick:()=>go("catalog")},"Voltar ao catálogo"));
 }
