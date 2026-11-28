@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
 <title>Glamour❤️Shoes Revendedores</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap"/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Great+Vibes&family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap"/>
 <link rel="stylesheet" href="style.css"/>
 </head>
 <body>
@@ -20,7 +20,7 @@ const WA          = "5596991219866";
 const CATALOG_URL = "https://glamour-shoes.vercel.app";
 const SHEET_ID    = "175ba3frE1EriUa3HR_TtezaOLjg4IM0Ssbr4Q7In9OU";
 const PINK        = "#e91e8c";
-const APP_VERSION = "2026-11-25e";  // mude a cada publicação: aparelhos com versão antiga recebem aviso
+const APP_VERSION = "2026-11-28natal";  // mude a cada publicação: aparelhos com versão antiga recebem aviso
 // Grade padrão ao cadastrar produto novo (só preenche, dá para ajustar antes de salvar)
 const GRADE_PADRAO={
   Feminino: {"34":1,"35":2,"36":3,"37":3,"38":2,"39":1},
@@ -38,8 +38,12 @@ const descPct     = p => promoOf(p)?Math.round((1-promoOf(p)/(+p.price))*100):0;
 const priceOf     = p => VAREJO ? (+p.varejo||0) : atacadoOf(p);
 
 // BLACK FRIDAY: para desligar, troque ativo:true por false. Desliga sozinho após "fim".
-const BF = { ativo:true, fim:"2026-11-27T23:59:59-03:00" };
+const BF = { ativo:false, fim:"2026-11-27T23:59:59-03:00" };
 const bfOn = () => BF.ativo && Date.now() < new Date(BF.fim).getTime();
+// NATAL: tema natalino no catálogo e na loja (não afeta o Admin). Para desligar, troque ativo:true por false.
+// Até "natal" mostra a contagem regressiva; depois vira "Boas Festas" e desliga sozinho após "fim".
+const NATAL = { ativo:true, natal:"2026-12-25T00:00:00-03:00", fim:"2027-01-06T23:59:59-03:00" };
+const natalOn = () => NATAL.ativo && Date.now() < new Date(NATAL.fim).getTime();
 const _SCRIPT_DEFAULT = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
 
 const SIZES = ["17","18","19","20","21","22","23","24","25","26","27","28","29",
@@ -475,8 +479,10 @@ function buildApp(){
   if(PAINEL_AFI) return ce("div",{class:"adm-app"},buildAdmTopo("Painel do afiliado"),
     ce("div",{class:"main",style:{maxWidth:"980px"}},buildAfiPanel()));
   if(ADM) return ce("div",{class:"adm-app"},buildAdmHeader(),ce("div",{class:"main"},buildView()));
-  const bf=bfOn()&&!String(S.view).startsWith("admin");
-  return ce("div",{class:bf?"bf":""},buildHeader(),bf?buildBFBar():null,ce("div",{class:"main"},buildView()));
+  const loja=!String(S.view).startsWith("admin");
+  const bf=bfOn()&&loja, natal=!bf&&natalOn()&&loja;
+  if(natal) garantirNeve();
+  return ce("div",{class:bf?"bf":natal?"natal":""},buildHeader(),bf?buildBFBar():natal?buildNatalBar():null,ce("div",{class:"main"},buildView()));
 }
 
 // ─── BLACK FRIDAY ───────────────────────────────────────────────────────────
@@ -511,6 +517,68 @@ setInterval(()=>{
     const e=document.getElementById(id); if(e&&e.textContent!==two(v)) e.textContent=two(v);
   });
 },1000);
+
+// ─── NATAL ──────────────────────────────────────────────────────────────────
+const SVG_ENFEITES=`<svg viewBox="0 0 220 120" aria-hidden="true">
+<path d="M0 8 Q55 34 110 10 T220 8" fill="none" stroke="#2f7a4f" stroke-width="9" stroke-linecap="round"/>
+<path d="M0 8 Q55 34 110 10 T220 8" fill="none" stroke="#1d5c39" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+<line x1="38" y1="20" x2="38" y2="58" stroke="#e6b655" stroke-width="1.2"/><rect x="33" y="56" width="10" height="7" rx="2" fill="#e6b655"/><circle cx="38" cy="76" r="15" fill="#d4213d"/><path d="M26 72 Q38 79 50 72" stroke="#ffd98a" stroke-width="2" fill="none"/><circle cx="33" cy="70" r="3.5" fill="#fff" opacity=".55"/>
+<line x1="110" y1="12" x2="110" y2="78" stroke="#e6b655" stroke-width="1.2"/><rect x="105" y="76" width="10" height="7" rx="2" fill="#e6b655"/><circle cx="110" cy="97" r="17" fill="#e6b655"/><path d="M95 93 Q110 101 125 93" stroke="#b3122e" stroke-width="2.2" fill="none"/><circle cx="104" cy="90" r="4" fill="#fff" opacity=".6"/>
+<line x1="178" y1="18" x2="178" y2="46" stroke="#e6b655" stroke-width="1.2"/><rect x="173" y="44" width="10" height="7" rx="2" fill="#e6b655"/><circle cx="178" cy="63" r="13" fill="#2f7a4f"/><path d="M167 60 Q178 66 189 60" stroke="#ffd98a" stroke-width="2" fill="none"/><circle cx="173" cy="58" r="3" fill="#fff" opacity=".55"/>
+</svg>`;
+function natalParts(){
+  let ms=Math.max(0,new Date(NATAL.natal).getTime()-Date.now());
+  const d=Math.floor(ms/864e5); ms-=d*864e5;
+  const h=Math.floor(ms/36e5);  ms-=h*36e5;
+  const m=Math.floor(ms/6e4);   ms-=m*6e4;
+  return {d,h,m,s:Math.floor(ms/1e3),passou:Date.now()>=new Date(NATAL.natal).getTime()};
+}
+function buildNatalBar(){
+  const t=natalParts(), two=n=>String(n).padStart(2,"0");
+  const box=(id,val,lbl)=>ce("div",{class:"nt-box"},ce("b",{id},val),ce("span",{},lbl));
+  const esq=ce("div",{class:"nt-enfeite nt-esq"}), dir=ce("div",{class:"nt-enfeite nt-dir"});
+  esq.innerHTML=SVG_ENFEITES; dir.innerHTML=SVG_ENFEITES;
+  return ce("div",{class:"nt-bar"},esq,dir,
+    ce("div",{class:"nt-inner"},
+      ce("div",{class:"nt-title"},
+        ce("div",{class:"nt-kicker"},"Glamour❤️Shoes deseja a você"),
+        ce("div",{class:"nt-word"},t.passou?"Boas Festas":"Feliz Natal"),
+        ce("div",{class:"nt-sub"},t.passou
+          ?"Que o novo ano chegue cheio de passos felizes ✨"
+          :"Presenteie quem você ama com o carinho de um passo novo 🎁")),
+      t.passou?null:ce("div",{class:"nt-count"},
+        ce("div",{class:"nt-count-lbl"},"Faltam para o Natal"),
+        ce("div",{class:"nt-boxes"},
+          box("nt-d",two(t.d),"dias"),box("nt-h",two(t.h),"horas"),
+          box("nt-m",two(t.m),"min"),box("nt-s",two(t.s),"seg")))),
+    ce("div",{class:"nt-luzes"},...Array.from({length:28},(_,k)=>ce("i",{style:{animationDelay:`${(k%4)*.45}s`}}))));
+}
+setInterval(()=>{
+  if(!document.getElementById("nt-s")) return;
+  const t=natalParts(), two=n=>String(n).padStart(2,"0");
+  if(t.passou||!natalOn()){ render(); return; }
+  [["nt-d",t.d],["nt-h",t.h],["nt-m",t.m],["nt-s",t.s]].forEach(([id,v])=>{
+    const e=document.getElementById(id); if(e&&e.textContent!==two(v)) e.textContent=two(v);
+  });
+},1000);
+// neve caindo: criada uma vez fora do #app (não pisca a cada render); some fora do tema pelo CSS
+function garantirNeve(){
+  if(document.getElementById("neve")) return;
+  const n=document.createElement("div"); n.id="neve"; n.setAttribute("aria-hidden","true");
+  const sim=["❄","❅","❆","•","•","•"];
+  for(let k=0;k<36;k++){
+    const f=document.createElement("i");
+    f.textContent=sim[k%sim.length];
+    f.style.left=(Math.random()*100)+"%";
+    f.style.fontSize=(8+Math.random()*12)+"px";
+    f.style.opacity=(.35+Math.random()*.5).toFixed(2);
+    f.style.animationDuration=(9+Math.random()*12)+"s";
+    f.style.animationDelay=(-Math.random()*20)+"s";
+    f.style.setProperty("--x",(Math.random()*80-40)+"px");
+    n.appendChild(f);
+  }
+  document.body.appendChild(n);
+}
 
 function buildAdmTopo(sub){
   return ce("header",{class:"adm-header"},
@@ -705,7 +773,7 @@ function buildDestaques(){
   });
   const box=ce("section",{class:"hl"},
     ce("div",{class:"hl-top"},
-      ce("span",{class:"hl-kicker"},"Destaques da semana"),
+      ce("span",{class:"hl-kicker"},natalOn()?"🎁 Presentes em destaque":"Destaques da semana"),
       ce("span",{class:"hl-count"},`${String(S.hlIdx+1).padStart(2,"0")} / ${String(l.length).padStart(2,"0")}`)),
     ce("div",{class:"hl-stage"},...slides),
     l.length>1?ce("div",{class:"hl-nav"},
@@ -916,7 +984,7 @@ function buildCart(){
   if(!S.cart.length) return ce("div",{},
     ce("h2",{style:{marginBottom:"18px"}},"Carrinho"),
     ce("div",{style:{textAlign:"center",padding:"60px 0",color:"#aaa"}},
-      ce("div",{style:{fontSize:"44px"}},"🛒"),ce("p",{style:{marginTop:"10px"}},"Carrinho vazio")));
+      ce("div",{style:{fontSize:"44px"}},natalOn()?"🎁":"🛒"),ce("p",{style:{marginTop:"10px"}},natalOn()?"Sua sacola de presentes está vazia":"Carrinho vazio")));
   return ce("div",{},
     ce("h2",{style:{marginBottom:"18px"}},"Carrinho"),
     ...S.cart.map(item=>ce("div",{class:"card",style:{display:"flex",alignItems:"center",gap:"12px"}},

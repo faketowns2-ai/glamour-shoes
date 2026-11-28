@@ -362,3 +362,131 @@ body.adm a.adm-pill-btn:hover{color:#f6f3ff}
 .bf .fx-fechar{background:#26262a;color:var(--bf-text)}
 .fx-galeria{width:100%;padding:11px 0;border:2px solid #2e7d32;border-radius:30px;background:#fff;color:#2e7d32;font-weight:800;font-size:13px;cursor:pointer}
 .inp.np-auto{background:#fff8d6 !important;border-color:#e0b400 !important;color:#1a1a2e !important}
+
+/* ══ NATAL: vermelho, verde e dourado (ativo quando o app tem a classe .natal) ══
+   Paleta: --nt-red, --nt-green, --nt-gold, --nt-cream. Não afeta o Admin.
+   Os seletores [style*=...] trocam as cores fixas do app (rosa) só durante o tema. */
+.natal{--nt-red:#b3122e;--nt-red-2:#d4213d;--nt-wine:#7a0c1e;--nt-green:#1d5c39;--nt-green-2:#2f7a4f;
+  --nt-gold:#e6b655;--nt-gold-2:#c9962e;--nt-cream:#fbf4ea;--nt-line:#efe1c8;--nt-ink:#2b1a14;
+  color:var(--nt-ink);min-height:100vh}
+body:has(.natal){background:#fbf4ea;background-image:radial-gradient(rgba(201,150,46,.13) 1.2px,transparent 1.6px);background-size:22px 22px}
+body:has(.natal) ::-webkit-scrollbar-thumb{background:#b3122e}
+body:has(.natal) .toast-el{background:#b3122e;color:#fff;border:1px solid #e6b655}
+
+/* topo: faixa vinho com borda dourada e gorro de Papai Noel no logo */
+.natal header{background:linear-gradient(90deg,var(--nt-wine),var(--nt-red),var(--nt-wine));border-bottom:3px solid var(--nt-gold)}
+.natal header > div:first-child{position:relative}
+.natal header > div:first-child::before{content:"";position:absolute;left:-9px;top:-15px;width:26px;height:22px;transform:rotate(-18deg);pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 34'%3E%3Cpath d='M5 27 Q14 4 30 5 Q38 7 36 19 Q31 11 25 14 Q20 19 33 27Z' fill='%23d4213d'/%3E%3Crect x='2' y='24' width='34' height='8' rx='4' fill='%23fff'/%3E%3Ccircle cx='36' cy='20' r='4.2' fill='%23fff'/%3E%3C/svg%3E") no-repeat center/contain}
+.natal .nav-btn.on{background:var(--nt-gold);color:#3a1a06}
+.natal .nav-btn.off{background:rgba(255,255,255,.14)}
+.natal .nav-btn.on::after{content:"";position:absolute;top:-7px;right:-4px;width:16px;height:13px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 24'%3E%3Cpath d='M15 13 C10 3 2 4 1 9 C5 9 6 14 15 13Z' fill='%232f7a4f'/%3E%3Cpath d='M15 13 C20 3 28 4 29 9 C25 9 24 14 15 13Z' fill='%231d5c39'/%3E%3Ccircle cx='12' cy='15' r='3.4' fill='%23d4213d'/%3E%3Ccircle cx='18' cy='15' r='3.4' fill='%23d4213d'/%3E%3Ccircle cx='15' cy='19.5' r='3.4' fill='%23b3122e'/%3E%3C/svg%3E") no-repeat center/contain}
+
+/* faixa de Natal */
+.nt-bar{position:relative;overflow:hidden;color:#fff;border-bottom:1px solid var(--nt-gold-2);
+  background:radial-gradient(ellipse at 50% 0%,rgba(230,182,85,.28),transparent 60%),linear-gradient(160deg,#8f0e24,#b3122e 45%,#6d0a1a)}
+.nt-inner{position:relative;z-index:1;max-width:980px;margin:0 auto;padding:22px 14px 26px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.nt-kicker{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#ffe2a8;font-weight:700}
+.nt-word{font-family:'Great Vibes','Brush Script MT',cursive;font-size:58px;line-height:1.05;color:var(--nt-gold);text-shadow:0 2px 0 rgba(0,0,0,.25),0 0 22px rgba(230,182,85,.35)}
+.nt-sub{font-size:13px;color:#fbe9e9;max-width:440px}
+.nt-count-lbl{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#ffe2a8;margin-bottom:6px;text-align:center}
+.nt-boxes{display:flex;gap:6px}
+.nt-box{background:rgba(255,255,255,.1);border:1px solid rgba(230,182,85,.55);border-radius:12px;min-width:56px;padding:6px 4px;text-align:center;backdrop-filter:blur(2px)}
+.nt-box b{display:block;font-family:'Anton','Impact',sans-serif;font-size:26px;line-height:1.1;color:#fff;font-variant-numeric:tabular-nums;font-weight:400}
+.nt-box span{font-size:10px;color:#ffe2a8;text-transform:uppercase;letter-spacing:.08em}
+.nt-enfeite{position:absolute;top:0;width:220px;height:120px;z-index:0;opacity:.95;pointer-events:none}
+.nt-enfeite svg{width:100%;height:100%;display:block}
+.nt-esq{left:-30px}
+.nt-dir{right:-30px;transform:scaleX(-1)}
+.nt-enfeite svg circle{transform-origin:top center}
+.nt-esq,.nt-dir{animation:ntBalanca 5s ease-in-out infinite;transform-origin:top center}
+.nt-dir{animation-name:ntBalancaD}
+@keyframes ntBalanca{0%,100%{rotate:-1.5deg}50%{rotate:1.5deg}}
+@keyframes ntBalancaD{0%,100%{rotate:1.5deg}50%{rotate:-1.5deg}}
+/* pisca-pisca */
+.nt-luzes{position:absolute;left:0;right:0;bottom:4px;display:flex;justify-content:space-around;padding:0 6px;z-index:1;
+  background:linear-gradient(transparent 3px,#1d5c39 3px,#1d5c39 4px,transparent 4px)}
+.nt-luzes i{width:8px;height:11px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;display:block;margin-top:4px;animation:ntPisca 1.8s ease-in-out infinite}
+.nt-luzes i:nth-child(4n+1){background:#ffd54a;color:#ffd54a}
+.nt-luzes i:nth-child(4n+2){background:#4ade80;color:#4ade80}
+.nt-luzes i:nth-child(4n+3){background:#fff;color:#fff}
+.nt-luzes i:nth-child(4n){background:#60a5fa;color:#60a5fa}
+@keyframes ntPisca{0%,100%{opacity:1;box-shadow:0 0 8px 1px currentColor}50%{opacity:.35;box-shadow:none}}
+@media(max-width:700px){ .nt-enfeite{width:140px;height:76px;opacity:.55} .nt-luzes i:nth-child(n+19){display:none} }
+@media(max-width:480px){
+  .nt-inner{padding:16px 14px 22px;justify-content:center;text-align:center}
+  .nt-word{font-size:44px}
+  .nt-sub{font-size:12px;margin:0 auto}
+  .nt-box{min-width:48px}.nt-box b{font-size:22px}
+}
+
+/* neve caindo (fica atrás do topo, não bloqueia cliques) */
+#neve{position:fixed;inset:0;pointer-events:none;z-index:90;overflow:hidden}
+body:not(:has(.natal)) #neve{display:none}
+#neve i{position:absolute;top:-24px;color:#a9bdd1;text-shadow:0 0 3px rgba(255,255,255,.9);font-style:normal;animation:ntCai linear infinite}
+@keyframes ntCai{to{transform:translate(var(--x,0),110vh) rotate(360deg)}}
+
+/* cores fixas do app: rosa vira vermelho natalino */
+.natal [style*="background: rgb(233, 30, 140)"]{background:var(--nt-red)!important}
+.natal [style*="color: rgb(233, 30, 140)"]{color:var(--nt-red)!important}
+.natal [style*="background: rgb(240, 224, 234)"]{background:#f3e7d3!important}
+.natal [style*="outline: rgb(233, 30, 140)"],.natal [style*="outline: 3px solid rgb(233, 30, 140)"]{outline-color:var(--nt-gold)!important}
+.natal .nav-btn [style*="background: rgb(233, 30, 140)"]{background:var(--nt-green-2)!important;border:1.5px solid #fff}
+
+/* cartões */
+.natal .card{border:1px solid var(--nt-line)}
+.natal .product-card{border:1px solid var(--nt-line)}
+.natal .product-card:hover{border-color:var(--nt-gold);box-shadow:0 10px 26px rgba(122,12,30,.14),0 0 0 1px var(--nt-gold)}
+/* faixa do topo do card vira bengala doce */
+.natal .product-card > div[style*="height: 8px"]{background:repeating-linear-gradient(-45deg,var(--nt-red) 0 7px,#fff 7px 14px)!important}
+/* laço de presente no topo de cada produto */
+.natal .product-card::after{content:"";position:absolute;top:3px;left:50%;transform:translateX(-50%);width:46px;height:26px;z-index:2;pointer-events:none;
+  filter:drop-shadow(0 2px 2px rgba(0,0,0,.25));
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 22'%3E%3Cpath d='M20 10 C12 -1 1 1 3 8 C4 13 14 12 20 10Z' fill='%23d4213d'/%3E%3Cpath d='M20 10 C28 -1 39 1 37 8 C36 13 26 12 20 10Z' fill='%23d4213d'/%3E%3Cpath d='M20 10 C15 4 7 4 6 8 C9 8 14 10 20 10Z' fill='%23a50f27'/%3E%3Cpath d='M20 10 C25 4 33 4 34 8 C31 8 26 10 20 10Z' fill='%23a50f27'/%3E%3Cpath d='M20 10 L12 21 L16 21 L20 14 L24 21 L28 21Z' fill='%23b3122e'/%3E%3Ccircle cx='20' cy='10' r='3.4' fill='%23e6b655'/%3E%3C/svg%3E") no-repeat center/contain}
+.natal .product-card .badge{border:1px solid rgba(0,0,0,.06)}
+
+/* botão principal = embrulho de presente: fita dourada + laço */
+.natal .btn[style*="rgb(233, 30, 140)"]{position:relative;overflow:visible;
+  background:linear-gradient(90deg,transparent 24px,var(--nt-gold) 24px,var(--nt-gold) 32px,transparent 32px),linear-gradient(180deg,#d4213d,#a50f27)!important;
+  box-shadow:0 4px 12px rgba(179,18,46,.28),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .15s,box-shadow .15s}
+.natal .btn[style*="rgb(233, 30, 140)"]::before{content:"";position:absolute;left:14px;top:-11px;width:28px;height:16px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 22'%3E%3Cpath d='M20 11 C12 0 2 2 4 9 C5 14 14 13 20 11Z' fill='%23e6b655'/%3E%3Cpath d='M20 11 C28 0 38 2 36 9 C35 14 26 13 20 11Z' fill='%23e6b655'/%3E%3Cpath d='M20 11 C15 5 8 5 7 9 C10 9 14 11 20 11Z' fill='%23c9962e'/%3E%3Cpath d='M20 11 C25 5 32 5 33 9 C30 9 26 11 20 11Z' fill='%23c9962e'/%3E%3Ccircle cx='20' cy='11' r='3.4' fill='%23c9962e'/%3E%3C/svg%3E") no-repeat center/contain}
+.natal .btn[style*="rgb(233, 30, 140)"]:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 7px 18px rgba(179,18,46,.35)}
+.natal .btn:disabled::before{display:none}
+
+/* faixa "Fotos para divulgar" em verde pinheiro */
+.natal .bx-all{background:linear-gradient(90deg,var(--nt-green),var(--nt-green-2))!important;box-shadow:0 6px 18px rgba(29,92,57,.22)!important}
+.natal .bx-btn{color:var(--nt-green)!important}
+
+/* numeração, quantidade, campos */
+.natal .sz-btn{border-color:#e7d6bb}
+.natal .sz-btn.on{background:var(--nt-green);border-color:var(--nt-green);color:#fff}
+.natal .qty-btn{border-color:var(--nt-red);color:var(--nt-red)}
+.natal .qty-btn:hover{background:var(--nt-red);color:#fff}
+.natal .inp{border-color:#e7d6bb}
+.natal .inp:focus{border-color:var(--nt-gold-2)}
+.natal .baixar-btn:hover{border-color:var(--nt-green-2);color:var(--nt-green)}
+.natal .main h2{color:var(--nt-wine)}
+
+/* destaques: verde pinheiro com dourado e raminho de azevinho */
+.natal .hl{--hl-acc:var(--nt-gold);--hl-acc-txt:#3a1a06;--hl-bg:#123d27;--hl-line:#2c5d43;--hl-txt:#fbf4ea;--hl-muted:#bcd3c3;position:relative;
+  background:radial-gradient(ellipse at 90% 0%,rgba(230,182,85,.18),transparent 55%),#123d27}
+.natal .hl::after{content:"";position:absolute;right:12px;top:10px;width:40px;height:32px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 24'%3E%3Cpath d='M15 13 C10 3 2 4 1 9 C5 9 6 14 15 13Z' fill='%234a9d6c'/%3E%3Cpath d='M15 13 C20 3 28 4 29 9 C25 9 24 14 15 13Z' fill='%232f7a4f'/%3E%3Ccircle cx='12' cy='15' r='3.4' fill='%23d4213d'/%3E%3Ccircle cx='18' cy='15' r='3.4' fill='%23d4213d'/%3E%3Ccircle cx='15' cy='19.5' r='3.4' fill='%23b3122e'/%3E%3C/svg%3E") no-repeat center/contain}
+.natal .hl-count{margin-right:44px}
+
+@media (prefers-reduced-motion:reduce){
+  #neve{display:none}
+  .nt-luzes i,.nt-esq,.nt-dir{animation:none}
+}
+.natal .gal-dots{top:30px}
+.natal .hl-count{white-space:nowrap}
+@media(max-width:600px){
+  .natal .product-card::after{left:auto;right:6px;transform:none;width:34px;height:20px}
+  .natal .hl::after{width:28px;height:22px;right:10px;top:8px}
+  .natal .hl-count{margin-right:30px}
+  /* em tela estreita a fita sai do meio do texto; fica só o laço no canto */
+  .natal .btn[style*="rgb(233, 30, 140)"]{background:linear-gradient(180deg,#d4213d,#a50f27)!important}
+  .natal .btn[style*="rgb(233, 30, 140)"]::before{left:-5px;top:-9px;width:24px;height:14px;transform:rotate(-14deg)}
+}
