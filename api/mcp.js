@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.3.0";
+const VERSAO = "1.4.0";
 const GEN = ["Feminino", "Masculino", "Infantil"];
 
 // ─── datas no horário de Brasília ────────────────────────────────────────────
@@ -444,6 +444,33 @@ const TOOLS = [
       return { hoje, a_receber: r2(ativos.reduce((s, x) => s + x.saldo, 0)), em_atraso: r2(ativos.reduce((s, x) => s + x.em_atraso, 0)),
                clientes_em_atraso: ativos.filter(x => x.status === "atrasado").length, cobrar_hoje: R.filter(x => x.cobrar_hoje).length,
                lista: R.filter(F).sort((x, y) => y.maior_atraso_dias - x.maior_atraso_dias) };
+    }
+  },
+  {
+    name: "compras_fabricas", title: "Compras das fábricas", annotations: LEITURA,
+    description: "Pedidos feitos às fábricas (reposição de estoque) com frete: quanto foi investido no mês (produtos + frete), pares comprados, custo médio por par, divisão por fábrica e compras ainda a caminho. As compras são lançadas no painel Admin > Compras.",
+    inputSchema: { type: "object", properties: {
+      mes: { type: "string", description: "Mês no formato aaaa-mm. Padrão: mês atual." },
+      fabrica: { type: "string", description: "Filtra por fábrica (parte do nome)." } } },
+    async run(a) {
+      const r2 = v => Math.round(v * 100) / 100;
+      const mes = /^\d{4}-\d{2}$/.test(a.mes || "") ? a.mes : hojeBR().slice(0, 7);
+      let L = (await carrega()).compras || [];
+      if (a.fabrica) { const f = norm(a.fabrica); L = L.filter(c => norm(c.fabrica).includes(f)); }
+      const tot = c => r2((+c.valor || 0) + (+c.frete || 0));
+      const doMes = L.filter(c => String(c.data).startsWith(mes)).sort((x, y) => String(y.data).localeCompare(String(x.data)));
+      const produtos = r2(doMes.reduce((s, c) => s + (+c.valor || 0), 0)), frete = r2(doMes.reduce((s, c) => s + (+c.frete || 0), 0));
+      const pares = doMes.reduce((s, c) => s + (+c.pares || 0), 0);
+      const porFab = {};
+      doMes.forEach(c => { const k = c.fabrica || "Sem fábrica"; const x = porFab[k] || (porFab[k] = { fabrica: k, pedidos: 0, pares: 0, produtos: 0, frete: 0, total: 0 });
+        x.pedidos++; x.pares += +c.pares || 0; x.produtos = r2(x.produtos + (+c.valor || 0)); x.frete = r2(x.frete + (+c.frete || 0)); x.total = r2(x.total + tot(c)); });
+      const caminho = L.filter(c => c.status !== "recebido");
+      return { mes, investido: r2(produtos + frete), produtos, frete, frete_percentual: produtos > 0 ? r2(frete / produtos * 100) : 0,
+               pares, custo_medio_par: pares ? r2((produtos + frete) / pares) : null,
+               por_fabrica: Object.values(porFab).sort((x, y) => y.total - x.total),
+               a_caminho: { compras: caminho.length, total: r2(caminho.reduce((s, c) => s + tot(c), 0)) },
+               compras: doMes.map(c => ({ data: c.data, fabrica: c.fabrica, numero: c.numero, pares: c.pares, produtos: c.valor, frete: c.frete,
+                 total: tot(c), pagamento: c.forma, situacao: c.status === "recebido" ? "recebido" : "a caminho", chegada: c.chegada || null, obs: c.obs })) };
     }
   },
   {

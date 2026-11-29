@@ -16,6 +16,8 @@ const H_CLQ  = ["codigo","data","cliques"];
 const H_SAQ  = ["id","codigo","nome","valor","pix","status","solicitadoEm","atualizadoEm","pedidos","obs"];
 // Crediário (vendas a prazo): uma linha por venda; parcelas e contatos de cobrança em JSON
 const H_CRED = ["id","nome","phone","descricao","pedido","total","entrada","entradaForma","criado","multa","juros","periodicidade","status","cancelado","canceladoEm","obs","parcelas","contatos","cliente","avalista","promissorias"];
+// Compras das fábricas (reposição de estoque): uma linha por pedido feito à fábrica, com o frete
+const H_COMP = ["id","data","fabrica","numero","pares","valor","frete","total","forma","status","chegada","obs"];
 const DIAS_LIBERACAO = 1;   // comissão fica disponível para saque 1 dia depois da venda
 const SAQUE_MINIMO   = 10;  // R$
 const COMISSAO_PADRAO = 20; // % de quem se cadastra pelo link público (o Admin pode mudar em Afiliados)
@@ -48,7 +50,7 @@ function handleRequest(e) {
         // Visitante não vê preço de custo, pedidos, clientes nem afiliados
         const prods = loadProducts(ss);
         const out = { ok: true, admin: admin, products: admin ? prods : prods.map(x => { const c = Object.assign({}, x); delete c.cost; return c; }) };
-        if (admin) { out.orders = loadOrders(ss); out.crm = loadCRM(ss); out.afiliados = withLock_(() => ensureChaves_(ss)); out.saques = loadSaques(ss); out.comissaoPadrao = comissaoPadrao_(); out.cliques = resumoCliques_(ss); out.crediario = loadCrediario_(ss); }
+        if (admin) { out.orders = loadOrders(ss); out.crm = loadCRM(ss); out.afiliados = withLock_(() => ensureChaves_(ss)); out.saques = loadSaques(ss); out.comissaoPadrao = comissaoPadrao_(); out.cliques = resumoCliques_(ss); out.crediario = loadCrediario_(ss); out.compras = loadCompras_(ss); }
         return json_(out);
       }
       case "login":      return json_(login_(p.pass));
@@ -93,6 +95,13 @@ function handleRequest(e) {
         const lista = typeof p.crediario === "string" ? JSON.parse(p.crediario) : p.crediario;
         if (!Array.isArray(lista)) return json_({ ok: false, error: "Lista do crediário inválida." });
         withLock_(() => saveCrediario_(ss, lista));
+        return json_({ ok: true });
+      }
+      case "saveCompras": {
+        if (!admin) return json_({ ok: false, auth: false, error: "Faça login novamente." });
+        const lista = typeof p.compras === "string" ? JSON.parse(p.compras) : p.compras;
+        if (!Array.isArray(lista)) return json_({ ok: false, error: "Lista de compras inválida." });
+        withLock_(() => saveCompras_(ss, lista));
         return json_({ ok: true });
       }
       case "saveProducts": case "saveOrders": case "saveCRM": case "saveAll": case "saveAfiliados": {
@@ -920,4 +929,26 @@ function saveCrediario_(ss, lista) {
     c.periodicidade || "mensal", statusCred_(c), !!c.cancelado, c.canceladoEm || "", c.obs || "",
     JSON.stringify(c.parcelas || []), JSON.stringify(c.contatos || []),
     c.cliente ? JSON.stringify(c.cliente) : "", c.avalista ? JSON.stringify(c.avalista) : "", JSON.stringify(c.promissorias || [])]));
+}
+
+
+// ── COMPRAS DAS FÁBRICAS (INVESTIMENTO EM ESTOQUE) ───────────────────────────
+function loadCompras_(ss) {
+  const t = readSheet_(ss, "Compras");
+  if (!t) return [];
+  return t.rows.map(r => {
+    const o = rowObj_(t.hdr, r);
+    return { id: String(o.id), data: dataISO_(o.data), fabrica: String(o.fabrica || ""), numero: String(o.numero || ""),
+             pares: Number(o.pares || 0), valor: Number(o.valor || 0), frete: Number(o.frete || 0),
+             forma: String(o.forma || ""), status: String(o.status || "pedido"),
+             chegada: o.chegada ? dataISO_(o.chegada) : "", obs: String(o.obs || "") };
+  });
+}
+function saveCompras_(ss, lista) {
+  // datas em texto ('aaaa-mm-dd) para a planilha não converter; total = produtos + frete, só para leitura na planilha
+  writeAll_(ss, "Compras", H_COMP, lista.map(c => {
+    const v = Number(c.valor) || 0, f = Number(c.frete) || 0;
+    return [String(c.id), "'" + String(c.data || ""), c.fabrica || "", "'" + String(c.numero || ""), Number(c.pares) || 0, v, f,
+            Math.round((v + f) * 100) / 100, c.forma || "", c.status || "pedido", c.chegada ? "'" + c.chegada : "", c.obs || ""];
+  }));
 }

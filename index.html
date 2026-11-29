@@ -262,6 +262,7 @@ const S={
   afiliados: lsGet("gs_afi",[]),
   saques:    lsGet("gs_saq",[]),
   cred:      lsGet("gs_cred",[]),
+  compras:   lsGet("gs_comp",[]),
   orders:   lsGet("gs_ord",[]),
   crm: dedupeCRM(lsGet("gs_crm",[])),
   cart:[], sel:{},
@@ -359,6 +360,7 @@ async function loadFromSheets(force=false){
       if(data.cliques) S.cliques=data.cliques;
       if(data.saques){ S.saques=data.saques; lsSet("gs_saq",S.saques); }
       if(Array.isArray(data.crediario)&&!S._credDirty){ S.cred=data.crediario; lsSet("gs_cred",S.cred); }
+      if(Array.isArray(data.compras)&&!S._compDirty){ S.compras=data.compras; lsSet("gs_comp",S.compras); }
       if(force){
         if(data.products&&data.products.length>0){ S.products=normProds(data.products); S._base=baseDe(S.products); lsSet("gs_prod",S.products); }
         if(data.orders  &&data.orders.length>0)  { S.orders=data.orders;     lsSet("gs_ord",S.orders);   }
@@ -429,8 +431,8 @@ async function _post(body){
 }
 function logoutLocal(msg){
   S.token=""; S.unlocked=false; lsSet("gs_token","");
-  S.orders=[]; S.crm=[]; S.afiliados=[]; S.saques=[]; S.cred=[];
-  ["gs_ord","gs_crm","gs_afi","gs_saq","gs_cred"].forEach(k=>{ try{localStorage.removeItem(k);}catch(e){} });
+  S.orders=[]; S.crm=[]; S.afiliados=[]; S.saques=[]; S.cred=[]; S.compras=[];
+  ["gs_ord","gs_crm","gs_afi","gs_saq","gs_cred","gs_comp"].forEach(k=>{ try{localStorage.removeItem(k);}catch(e){} });
   if(msg){ toast(msg,4000); if(String(S.view).startsWith("admin")) S.view="adminLogin"; render(); }
 }
 
@@ -1314,7 +1316,7 @@ async function tryLogin(p){
 function buildAdmin(){
   const pending=S.orders.filter(o=>o.status==="pending");
   const TABS=[["orders","📋 Pedidos"],["manual","🧾 Manual"],["crm","👥 CRM"],
-              ["dash","📊 Dashboard"],["stock","📦 Estoque"],["prods","🛍 Produtos"],["share","📣 Compartilhar"],["afi","🤝 Afiliados"],["saq","💸 Saques"],["cred","💳 Crediário"],["cfg","⚙️ Config"]];
+              ["dash","📊 Dashboard"],["stock","📦 Estoque"],["prods","🛍 Produtos"],["share","📣 Compartilhar"],["afi","🤝 Afiliados"],["saq","💸 Saques"],["cred","💳 Crediário"],["comp","🏭 Compras"],["cfg","⚙️ Config"]];
   return ce("div",{},
     !S.scriptUrl?ce("div",{style:{background:"#fff3cd",borderRadius:"12px",padding:"10px 16px",
       marginBottom:"14px",borderLeft:"4px solid #ffc107",fontSize:"13px",color:"#856404"}},
@@ -1354,6 +1356,7 @@ function buildAdmin(){
     S.adminTab==="afi"   ?buildAfiliados() :
     S.adminTab==="saq"   ?buildSaques() :
     S.adminTab==="cred"  ?buildCred()   :
+    S.adminTab==="comp"  ?buildCompras():
     buildConfig()
   );
 }
@@ -2851,6 +2854,171 @@ function buildSaques(){
           q.status==="solicitado"?ce("button",{class:"btn",style:{padding:"6px 12px",fontSize:"12px",background:"#1565c0",color:"#fff"},onclick:()=>mudaSaque(q,"aprovado")},"Aprovar"):null,
           (q.status==="solicitado"||q.status==="aprovado")?ce("button",{class:"btn",style:{padding:"6px 12px",fontSize:"12px",background:"#4caf50",color:"#fff"},onclick:()=>mudaSaque(q,"pago")},"Marcar como pago"):null,
           (q.status==="solicitado"||q.status==="aprovado")?ce("button",{class:"btn",style:{padding:"6px 12px",fontSize:"12px",background:"#ffebee",color:"#c62828"},onclick:()=>mudaSaque(q,"recusado")},"Recusar"):null)))));
+}
+
+// ─── COMPRAS: PEDIDOS FEITOS ÀS FÁBRICAS + FRETE ─────────────────────────────
+// Mostra quanto foi investido em estoque em cada mês (produtos + frete), pela data do pedido à fábrica.
+// Fica na aba "Compras" da planilha (uma linha por pedido).
+const COMP_FORMAS=["Pix","Boleto","Cartão","Transferência","Dinheiro"];
+const COMP_ST={pedido:["📦 A caminho","#fff3e0","#e65100"],recebido:["✅ Recebido","#e8f5e9","#2e7d32"]};
+const compTotal=c=>r2((+c.valor||0)+(+c.frete||0));
+const compMesLabel=ym=>{ const [y,m]=ym.split("-").map(Number); const n=MESES[m-1]; return `${n[0].toUpperCase()+n.slice(1)} de ${y}`; };
+const compMesSoma=(ym,k)=>{ const [y,m]=ym.split("-").map(Number); return ymdLocal(new Date(y,m-1+k,1)).slice(0,7); };
+// aceita "1.500,00", "1500,5", "1500.50" e "1.500"
+const compNum=v=>{ let t=String(v==null?"":v).replace(/[^\d.,-]/g,"");
+  if(t.includes(",")) t=t.replace(/\./g,"").replace(",",".");
+  else if(/^\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,"");
+  return r2(t); };
+
+async function persistComp(msg){
+  S._compDirty=true; lsSet("gs_comp",S.compras); render();
+  const d=await _call({action:"saveCompras",compras:S.compras});
+  if(d.ok){ S._compDirty=false; S.lastSync=nowStr(); lsSet("gs_lastsync",S.lastSync); if(msg) toast(msg); }
+  else toast(/desconhecida/i.test(d.error||"")
+    ?"⚠️ Salvo só neste aparelho: atualize o Apps Script (Code.gs) e publique uma nova versão."
+    :"⚠️ Salvo só neste aparelho: "+(d.error||"erro na planilha"),6000);
+  render(); return !!d.ok;
+}
+
+function buildCompras(){
+  if(!S.compMes) S.compMes=curMonth();
+  const ym=S.compMes, L=S.compras||[];
+  const doMes=L.filter(c=>String(c.data).startsWith(ym)).sort((a,b)=>String(b.data).localeCompare(String(a.data))||String(b.id).localeCompare(String(a.id)));
+  const soma=(arr,fn)=>r2(arr.reduce((s,c)=>s+fn(c),0));
+  const prod=soma(doMes,c=>+c.valor||0), frete=soma(doMes,c=>+c.frete||0), tot=r2(prod+frete);
+  const pares=doMes.reduce((s,c)=>s+(+c.pares||0),0);
+  const anterior=soma(L.filter(c=>String(c.data).startsWith(compMesSoma(ym,-1))),compTotal);
+  const caminho=L.filter(c=>c.status!=="recebido");
+  const nav=(k,t)=>ce("button",{class:"btn",style:{padding:"6px 12px",borderRadius:"18px",background:"#f3e5f5",color:"#6a1b9a",fontSize:"13px"},onclick:()=>{S.compMes=compMesSoma(ym,k);render();}},t);
+  const comp=anterior>0?Math.round((tot-anterior)/anterior*100):null;
+
+  // por fábrica no mês
+  const porFab=[...doMes.reduce((m,c)=>{ const k=String(c.fabrica||"Sem fábrica").trim()||"Sem fábrica"; const x=m.get(k)||{n:0,t:0,f:0,p:0}; x.n++; x.t+=compTotal(c); x.f+=+c.frete||0; x.p+=+c.pares||0; m.set(k,x); return m; },new Map())]
+    .sort((a,b)=>b[1].t-a[1].t);
+  const maxFab=Math.max(1,...porFab.map(x=>x[1].t));
+  // últimos 6 meses
+  const meses=Array.from({length:6},(_,i)=>compMesSoma(ym,i-5));
+  const vals=meses.map(m=>{ const a=L.filter(c=>String(c.data).startsWith(m)); return {m,p:soma(a,c=>+c.valor||0),f:soma(a,c=>+c.frete||0)}; });
+  const maxM=Math.max(1,...vals.map(v=>v.p+v.f));
+
+  const b=(txt,bg,cor,fn)=>ce("button",{class:"btn",style:{padding:"6px 12px",fontSize:"12px",borderRadius:"18px",background:bg,color:cor},onclick:fn},txt);
+  const card=c=>{ const st=COMP_ST[c.status]||COMP_ST.pedido;
+    return ce("div",{class:"card",style:{borderLeft:`4px solid ${st[2]}`}},
+      ce("div",{style:{display:"flex",justifyContent:"space-between",gap:"10px",flexWrap:"wrap"}},
+        ce("div",{style:{flex:"1 1 220px",minWidth:0}},
+          ce("div",{style:{fontWeight:700,fontSize:"14px"}},c.fabrica||"Sem fábrica",
+            c.numero?ce("span",{style:{fontSize:"12px",color:"#888",fontWeight:400}},` • pedido nº ${c.numero}`):null,
+            ce("span",{class:"badge",style:{marginLeft:"8px",background:st[1],color:st[2]}},st[0])),
+          ce("div",{style:{fontSize:"12px",color:"#888",marginTop:"3px"}},
+            [`Pedido em ${dataBR(c.data)}`,+c.pares?`${c.pares} pares`:"",c.forma,
+             c.status==="recebido"&&c.chegada?`chegou em ${dataBR(c.chegada)}`:c.chegada?`previsão ${dataBR(c.chegada)}`:""].filter(Boolean).join(" • ")),
+          c.obs?ce("div",{style:{fontSize:"12.5px",color:"#555",marginTop:"3px"}},c.obs):null),
+        ce("div",{style:{textAlign:"right"}},
+          ce("div",{style:{fontWeight:800,fontSize:"17px",color:PINK}},fmt(compTotal(c))),
+          ce("div",{style:{fontSize:"11px",color:"#888"}},`produtos ${fmt(+c.valor||0)} + frete ${fmt(+c.frete||0)}`),
+          +c.pares?ce("div",{style:{fontSize:"11px",color:"#888"}},`${fmt(compTotal(c)/c.pares)} por par`):null)),
+      ce("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap",marginTop:"10px"}},
+        c.status!=="recebido"?b("✅ Chegou","#2e7d32","#fff",()=>{ c.status="recebido"; c.chegada=toDay(); persistComp("✅ Compra marcada como recebida!"); }):
+          b("↩ Voltar para a caminho","#fff3e0","#e65100",()=>{ c.status="pedido"; c.chegada=""; persistComp("Compra voltou para a caminho."); }),
+        b("✏️ Editar","#f3e5f5","#6a1b9a",()=>compForm(c)),
+        b("🗑 Excluir","#ffebee","#c62828",()=>{ if(!confirm(`Excluir a compra da ${c.fabrica||"fábrica"} de ${fmt(compTotal(c))}?`)) return;
+          S.compras=S.compras.filter(x=>String(x.id)!==String(c.id)); persistComp("🗑 Compra excluída."); })));
+  };
+
+  return ce("div",{},
+    ce("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:"10px",flexWrap:"wrap",marginBottom:"12px"}},
+      ce("h3",{style:{fontSize:"17px"}},"🏭 Compras das fábricas"),
+      ce("button",{class:"btn",style:{padding:"9px 18px",borderRadius:"22px",background:PINK,color:"#fff",fontSize:"13px"},onclick:()=>compForm()},"➕ Registrar compra")),
+    S._compDirty?ce("div",{style:{background:"#fff3cd",borderRadius:"10px",padding:"8px 12px",fontSize:"12.5px",color:"#856404",marginBottom:"12px"}},
+      "⚠️ Há compras salvas só neste aparelho. ",ce("a",{href:"#",style:{color:"#856404",fontWeight:700},onclick:e=>{e.preventDefault();persistComp("✅ Compras salvas na planilha!");}},"Tentar salvar de novo")):null,
+    ce("div",{style:{display:"flex",alignItems:"center",justifyContent:"center",gap:"12px",marginBottom:"14px"}},
+      nav(-1,"◀"),ce("div",{style:{fontWeight:700,fontSize:"15px",minWidth:"170px",textAlign:"center"}},compMesLabel(ym)),
+      nav(1,"▶"),ym!==curMonth()?b("Mês atual","#eee","#1a1a2e",()=>{S.compMes=curMonth();render();}):null),
+    ce("div",{class:"kpi-grid",style:{marginBottom:"8px"}},
+      mkKPI("💰","Investido no mês",fmt(tot),"#fce4ec","#ad1457"),
+      mkKPI("👟","Produtos",fmt(prod),"#e3f2fd","#1565c0"),
+      mkKPI("🚚",`Frete${prod>0?` (${(frete/prod*100).toFixed(1).replace(".",",")}% dos produtos)`:""}`,fmt(frete),"#fff3e0","#e65100"),
+      mkKPI("📦","Pares comprados",pares.toLocaleString("pt-BR"),"#f3e5f5","#6a1b9a"),
+      mkKPI("🏷","Custo médio por par (com frete)",pares?fmt(tot/pares):"–","#e8f5e9","#2e7d32")),
+    ce("div",{style:{fontSize:"12px",color:"#888",marginBottom:"16px"}},
+      `${doMes.length} compra${doMes.length!==1?"s":""} no mês`,
+      comp!==null?` • ${comp>=0?"+":""}${comp}% em relação a ${compMesLabel(compMesSoma(ym,-1))} (${fmt(anterior)})`:"",
+      caminho.length?` • ${caminho.length} compra${caminho.length!==1?"s":""} a caminho, somando ${fmt(soma(caminho,compTotal))}`:""),
+    porFab.length?ce("div",{class:"card",style:{marginBottom:"14px"}},
+      ce("div",{style:{fontWeight:700,fontSize:"14px",marginBottom:"8px"}},"Por fábrica no mês"),
+      ...porFab.map(([nome,x])=>ce("div",{style:{marginBottom:"8px"}},
+        ce("div",{style:{display:"flex",justifyContent:"space-between",fontSize:"12.5px",gap:"8px"}},
+          ce("span",{},ce("b",{},nome),` • ${x.n} pedido${x.n!==1?"s":""}${x.p?` • ${x.p} pares`:""}`),
+          ce("span",{},ce("b",{},fmt(x.t)),ce("span",{style:{color:"#888"}},` (frete ${fmt(x.f)})`))),
+        ce("div",{style:{height:"8px",background:"#f1e4ec",borderRadius:"4px",marginTop:"3px",overflow:"hidden"}},
+          ce("div",{style:{height:"100%",width:`${Math.round(x.t/maxFab*100)}%`,background:PINK}}))))):null,
+    ce("div",{class:"card",style:{marginBottom:"14px"}},
+      ce("div",{style:{fontWeight:700,fontSize:"14px",marginBottom:"10px"}},"Últimos 6 meses"),
+      ce("div",{style:{display:"flex",alignItems:"flex-end",gap:"10px",height:"120px"}},
+        ...vals.map(v=>ce("div",{style:{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end",height:"100%",cursor:"pointer"},
+            title:`${compMesLabel(v.m)}: ${fmt(v.p+v.f)} (frete ${fmt(v.f)})`,onclick:()=>{S.compMes=v.m;render();}},
+          ce("div",{style:{fontSize:"10px",color:"#666",marginBottom:"3px",whiteSpace:"nowrap"}},v.p+v.f>0?fmt(v.p+v.f).replace(/,\d{2}$/,""):""),
+          ce("div",{style:{width:"100%",maxWidth:"44px",height:`${Math.max(v.f?2:0,v.f/maxM*80)}px`,background:"#ffb74d",borderRadius:"4px 4px 0 0"}}),
+          ce("div",{style:{width:"100%",maxWidth:"44px",height:`${Math.max(v.p?2:0,v.p/maxM*80)}px`,background:v.m===ym?PINK:"#f8bbd0"}}),
+          ce("div",{style:{fontSize:"10.5px",color:v.m===ym?PINK:"#888",fontWeight:v.m===ym?700:400,marginTop:"4px"}},MESES[+v.m.slice(5)-1].slice(0,3))))),
+      ce("div",{style:{display:"flex",gap:"14px",fontSize:"11px",color:"#888",marginTop:"8px"}},
+        ce("span",{},ce("b",{style:{color:PINK}},"■")," produtos"),ce("span",{},ce("b",{style:{color:"#ffb74d"}},"■")," frete"))),
+    doMes.length?ce("div",{},...doMes.map(card))
+      :ce("div",{style:{color:"#aaa",textAlign:"center",padding:"30px 0"}},
+        L.length?`Nenhuma compra registrada em ${compMesLabel(ym)}.`:"Nenhuma compra registrada ainda. Toque em ➕ Registrar compra para lançar o primeiro pedido à fábrica."));
+}
+
+function compForm(ed){
+  const novo=!ed;
+  const f=ed?{...ed,valor:String(ed.valor||""),frete:String(ed.frete||""),pares:String(ed.pares||"")}
+            :{data:toDay(),fabrica:"",numero:"",pares:"",valor:"",frete:"",forma:"Pix",status:"pedido",chegada:"",obs:""};
+  const lbl=t=>ce("label",{style:{fontWeight:600,fontSize:"12px",display:"block",margin:"10px 0 4px"}},t);
+  const inp=(k,type="text",extra={})=>{ const i=ce("input",{class:"inp",type,...extra}); i.value=f[k]||""; i.addEventListener("input",()=>{f[k]=i.value;atualiza();}); return i; };
+  const fabs=[...new Set((S.compras||[]).map(c=>String(c.fabrica||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+  const dl=ce("datalist",{id:"comp-fabs"},...fabs.map(x=>ce("option",{value:x})));
+  const sel=(k,ops)=>ce("select",{class:"inp",onchange:e=>{f[k]=e.target.value;atualiza();}},...ops.map(([v,l])=>{ const o=ce("option",{value:v},l); if(v===f[k]) o.selected=true; return o; }));
+  const resumo=ce("div",{});
+  const chegadaLbl=lbl(f.status==="recebido"?"Data que chegou":"Previsão de chegada");
+  function atualiza(){
+    chegadaLbl.textContent=f.status==="recebido"?"Data que chegou":"Previsão de chegada";
+    const v=compNum(f.valor), fr=compNum(f.frete), p=parseInt(f.pares)||0, t=r2(v+fr);
+    resumo.innerHTML="";
+    if(!(t>0)) return;
+    resumo.appendChild(ce("div",{style:{background:"#faf5f8",borderRadius:"12px",padding:"10px 12px",marginTop:"12px",fontSize:"13px"}},
+      ce("div",{style:{display:"flex",justifyContent:"space-between"}},ce("span",{},"Total investido"),ce("strong",{style:{color:PINK}},fmt(t))),
+      v>0&&fr>0?ce("div",{style:{display:"flex",justifyContent:"space-between",color:"#666",fontSize:"12px"}},ce("span",{},"Frete sobre os produtos"),ce("span",{},`${(fr/v*100).toFixed(1).replace(".",",")}%`)):null,
+      p>0?ce("div",{style:{display:"flex",justifyContent:"space-between",color:"#666",fontSize:"12px"}},ce("span",{},"Custo por par com frete"),ce("span",{},fmt(t/p))):null));
+  }
+  const salvar=()=>{
+    const v=compNum(f.valor), fr=compNum(f.frete);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(f.data)) return toast("Informe a data do pedido.");
+    if(!String(f.fabrica).trim()) return toast("Informe a fábrica.");
+    if(!(v>0)) return toast("Informe o valor dos produtos.");
+    if(fr<0) return toast("O frete não pode ser negativo.");
+    const c={id:novo?String(Date.now()):String(ed.id),data:f.data,fabrica:String(f.fabrica).trim(),numero:String(f.numero||"").trim(),
+             pares:parseInt(f.pares)||0,valor:v,frete:fr||0,forma:f.forma,status:f.status,
+             chegada:/^\d{4}-\d{2}-\d{2}$/.test(f.chegada)?f.chegada:(f.status==="recebido"?toDay():""),obs:String(f.obs||"").trim()};
+    if(novo) S.compras=[c,...(S.compras||[])];
+    else S.compras=S.compras.map(x=>String(x.id)===c.id?c:x);
+    S.compMes=c.data.slice(0,7); closeModal();
+    persistComp(novo?"✅ Compra registrada!":"✅ Compra atualizada!");
+  };
+  const grid=(...k)=>ce("div",{style:{display:"grid",gridTemplateColumns:`repeat(${k.length},minmax(0,1fr))`,gap:"10px",alignItems:"end"}},...k);
+  const fabInp=inp("fabrica","text",{list:"comp-fabs",placeholder:"Nome da fábrica",autocomplete:"off"});
+  openModal(ce("div",{},
+    ce("div",{style:{fontWeight:800,fontSize:"16px",marginBottom:"4px"}},novo?"🏭 Registrar compra da fábrica":"✏️ Editar compra"),
+    ce("div",{style:{fontSize:"12px",color:"#888"}},"Entra no mês da data do pedido. O frete soma no total investido."),
+    grid(ce("div",{},lbl("Data do pedido *"),inp("data","date")),ce("div",{},lbl("Fábrica *"),fabInp,dl)),
+    grid(ce("div",{},lbl("Nº do pedido / nota"),inp("numero","text",{placeholder:"Opcional"})),ce("div",{},lbl("Quantidade de pares"),inp("pares","number",{min:"0",step:"1",inputmode:"numeric",placeholder:"0"}))),
+    grid(ce("div",{},lbl("Valor dos produtos *"),inp("valor","text",{inputmode:"decimal",placeholder:"0,00"})),ce("div",{},lbl("Frete"),inp("frete","text",{inputmode:"decimal",placeholder:"0,00"}))),
+    grid(ce("div",{},lbl("Pagamento"),sel("forma",COMP_FORMAS.map(x=>[x,x]))),ce("div",{},lbl("Situação"),sel("status",[["pedido","📦 A caminho"],["recebido","✅ Recebido"]]))),
+    chegadaLbl,inp("chegada","date"),
+    lbl("Observação"),inp("obs","text",{placeholder:"Ex.: modelos, transportadora, parcelas do boleto"}),
+    resumo,
+    ce("div",{style:{display:"flex",gap:"10px",marginTop:"16px"}},
+      ce("button",{class:"btn",style:{flex:1,padding:"12px 0",borderRadius:"28px",background:PINK,color:"#fff",fontSize:"14px"},onclick:salvar},novo?"✅ Registrar compra":"💾 Salvar alterações"),
+      ce("button",{class:"btn",style:{padding:"12px 18px",borderRadius:"24px",background:"#eee",color:"#1a1a2e"},onclick:closeModal},"Cancelar"))));
+  atualiza();
 }
 
 // ─── CREDIÁRIO: VENDAS A PRAZO E COBRANÇA ────────────────────────────────────
