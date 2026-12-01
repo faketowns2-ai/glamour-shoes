@@ -366,7 +366,10 @@ async function loadFromSheets(force=false){
       if(data.saques){ S.saques=data.saques; lsSet("gs_saq",S.saques); }
       if(Array.isArray(data.crediario)&&!S._credDirty){ S.cred=data.crediario; lsSet("gs_cred",S.cred); }
       if(Array.isArray(data.compras)&&!S._compDirty){ S.compras=data.compras; lsSet("gs_comp",S.compras); }
-      if(Array.isArray(data.videos)&&!S._vidDirty){ S.videos=data.videos; lsSet("gs_vid",S.videos); }
+      if(Array.isArray(data.videos)&&!S._vidDirty){
+        // planilha ainda sem vídeos mas este aparelho tem (salvos antes de atualizar o Apps Script): sobe para a planilha
+        if(!data.videos.length&&(S.videos||[]).length) setTimeout(()=>persistVideos("🎬 Vídeos enviados para a planilha."),0);
+        else { S.videos=data.videos; lsSet("gs_vid",S.videos); } }
       if(force){
         if(data.products&&data.products.length>0){ S.products=normProds(data.products); S._base=baseDe(S.products); lsSet("gs_prod",S.products); }
         if(data.orders  &&data.orders.length>0)  { S.orders=data.orders;     lsSet("gs_ord",S.orders);   }
