@@ -265,6 +265,7 @@ const S={
   saques:    lsGet("gs_saq",[]),
   cred:      lsGet("gs_cred",[]),
   compras:   lsGet("gs_comp",[]),
+  videos:    lsGet("gs_vid",[]),
   orders:   lsGet("gs_ord",[]),
   crm: dedupeCRM(lsGet("gs_crm",[])),
   cart:[], sel:{},
@@ -365,6 +366,7 @@ async function loadFromSheets(force=false){
       if(data.saques){ S.saques=data.saques; lsSet("gs_saq",S.saques); }
       if(Array.isArray(data.crediario)&&!S._credDirty){ S.cred=data.crediario; lsSet("gs_cred",S.cred); }
       if(Array.isArray(data.compras)&&!S._compDirty){ S.compras=data.compras; lsSet("gs_comp",S.compras); }
+      if(Array.isArray(data.videos)&&!S._vidDirty){ S.videos=data.videos; lsSet("gs_vid",S.videos); }
       if(force){
         if(data.products&&data.products.length>0){ S.products=normProds(data.products); S._base=baseDe(S.products); lsSet("gs_prod",S.products); }
         if(data.orders  &&data.orders.length>0)  { S.orders=data.orders;     lsSet("gs_ord",S.orders);   }
@@ -435,8 +437,8 @@ async function _post(body){
 }
 function logoutLocal(msg){
   S.token=""; S.unlocked=false; lsSet("gs_token","");
-  S.orders=[]; S.crm=[]; S.afiliados=[]; S.saques=[]; S.cred=[]; S.compras=[];
-  ["gs_ord","gs_crm","gs_afi","gs_saq","gs_cred","gs_comp"].forEach(k=>{ try{localStorage.removeItem(k);}catch(e){} });
+  S.orders=[]; S.crm=[]; S.afiliados=[]; S.saques=[]; S.cred=[]; S.compras=[]; S.videos=[];
+  ["gs_ord","gs_crm","gs_afi","gs_saq","gs_cred","gs_comp","gs_vid"].forEach(k=>{ try{localStorage.removeItem(k);}catch(e){} });
   if(msg){ toast(msg,4000); if(String(S.view).startsWith("admin")) S.view="adminLogin"; render(); }
 }
 
@@ -4296,7 +4298,118 @@ function catSetas(p,i){
       b("⤒","topo","Levar para o topo",i===0), b("▲",-1,"Subir uma posição",i===0),
       b("⤓","fim","Levar para o final",i===ult), b("▼",1,"Descer uma posição",i===ult)));
 }
+function shAbas(){
+  const n=(S.videos||[]).length;
+  return ce("div",{style:{display:"flex",gap:"8px",marginBottom:"14px",flexWrap:"wrap"}},
+    ce("button",{class:"tab "+(S.shModo!=="videos"?"on":"off"),onclick:()=>{S.shModo="";render();}},"👟 Produtos"),
+    ce("button",{class:"tab "+(S.shModo==="videos"?"on":"off"),onclick:()=>{S.shModo="videos";render();}},`🎬 Vídeos${n?" ("+n+")":""}`));
+}
+// ─── VÍDEOS EM NUVEM (Compartilhar > Vídeos) ─────────────────────────────────
+// O vídeo fica no Google Drive (ou outro link); a planilha guarda só o link, a legenda e onde ele é usado.
+const VID_USOS=[["resgate","Campanha de resgate"],["revend","Grupo de revendedores"],["centro","Comunidade CENTRO"],["status","Status / Instagram"]];
+const driveId=l=>{ const s=String(l||""); const m=s.match(/\/d\/([\w-]{20,})/)||s.match(/[?&]id=([\w-]{20,})/); return /google\.com/.test(s)&&m?m[1]:""; };
+const vidPreview=v=>{ const id=driveId(v.link); return id?`https://drive.google.com/file/d/${id}/preview`:""; };
+const vidDownload=v=>{ const id=driveId(v.link); return id?`https://drive.usercontent.google.com/download?id=${id}&export=download`:v.link; };
+const vidDireto=v=>/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(String(v.link||""));
+const vidUsos=v=>String(v.usos||"").split(",").map(x=>x.trim()).filter(Boolean);
+const vidsDoProduto=p=>(S.videos||[]).filter(v=>v.produto&&String(v.produto)===String(p.id));
+function vidLink(v){ return driveId(v.link)?`https://drive.google.com/file/d/${driveId(v.link)}/view`:v.link; }
+function vidMsg(v){ return [String(v.legenda||"").trim()||null, `🎬 ${vidLink(v)}`].filter(Boolean).join("\n\n"); }
+
+async function persistVideos(msg){
+  S._vidDirty=true; lsSet("gs_vid",S.videos); render();
+  const d=await _call({action:"saveVideos",videos:S.videos});
+  if(d.ok){ S._vidDirty=false; S.lastSync=nowStr(); lsSet("gs_lastsync",S.lastSync); if(msg) toast(msg); }
+  else toast(/desconhecida/i.test(d.error||"")
+    ?"⚠️ Salvo só neste aparelho: atualize o Apps Script (Code.gs) e publique uma nova versão."
+    :"⚠️ Salvo só neste aparelho: "+(d.error||"erro na planilha"),6000);
+  render(); return !!d.ok;
+}
+
+function buildVideoForm(){
+  const f=S.vidForm; if(!f) return null;
+  const lbl=t=>ce("div",{style:{fontSize:"12px",fontWeight:700,margin:"10px 0 4px"}},t);
+  const titulo=ce("input",{type:"text",class:"inp",placeholder:"Ex.: Campanha Natal",style:{width:"100%"}}); titulo.value=f.titulo||"";
+  titulo.addEventListener("input",e=>f.titulo=e.target.value);
+  const link=ce("input",{type:"url",class:"inp",placeholder:"Cole o link do Google Drive (https://drive.google.com/file/d/...)",style:{width:"100%"}}); link.value=f.link||"";
+  link.addEventListener("input",e=>f.link=e.target.value.trim());
+  const leg=ce("textarea",{class:"inp",rows:"4",placeholder:"Legenda que vai junto com o vídeo (opcional)",style:{width:"100%",resize:"vertical"}}); leg.value=f.legenda||"";
+  leg.addEventListener("input",e=>f.legenda=e.target.value);
+  const prods=S.products.filter(p=>(+p.price||0)>0).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),"pt-BR"));
+  const prod=ce("select",{class:"inp",style:{width:"100%"},onchange:e=>f.produto=e.target.value},
+    ce("option",{value:""},"Nenhum (vídeo geral da loja)"),...prods.map(p=>ce("option",{value:String(p.id)},`${p.name}${p.code?" (cód. "+p.code+")":""}`)));
+  prod.value=f.produto||"";
+  const usos=new Set(vidUsos(f));
+  const salvar=async()=>{
+    const t=String(f.titulo||"").trim(), l=String(f.link||"").trim();
+    if(!t) return toast("Dê um nome ao vídeo.");
+    if(!/^https?:\/\//i.test(l)) return toast("Cole um link que comece com https://");
+    if(/drive\.google\.com|docs\.google\.com/.test(l)&&!driveId(l)) return toast("Não reconheci esse link do Drive. Use o link do arquivo (Compartilhar > Copiar link).",5000);
+    const v={id:f.id||String(Date.now()),titulo:t,link:l,legenda:String(f.legenda||"").trim(),produto:f.produto||"",usos:[...usos].join(","),criado:f.criado||new Date().toISOString().slice(0,10)};
+    const novo=!f.id; S.videos=novo?[v,...(S.videos||[])]:(S.videos||[]).map(x=>String(x.id)===String(v.id)?v:x);
+    S.vidForm=null; await persistVideos(novo?"🎬 Vídeo salvo!":"✅ Vídeo atualizado.");
+  };
+  return ce("div",{class:"card",style:{marginBottom:"14px",border:`2px solid ${PINK}`}},
+    ce("div",{style:{fontWeight:800,fontSize:"15px"}},f.id?"✏️ Editar vídeo":"➕ Novo vídeo"),
+    ce("div",{style:{fontSize:"12px",color:"#888",marginTop:"4px",lineHeight:"1.45"}},
+      "No Google Drive: clique com o botão direito no vídeo > Compartilhar > Acesso geral: \"Qualquer pessoa com o link\" > Copiar link. Sem isso, quem receber não consegue assistir."),
+    lbl("Nome do vídeo"),titulo,
+    lbl("Link do vídeo"),link,
+    lbl("Legenda"),leg,
+    lbl("Produto ligado ao vídeo (opcional)"),prod,
+    lbl("Onde esse vídeo vai ser usado"),
+    ce("div",{style:{display:"flex",gap:"6px 14px",flexWrap:"wrap",fontSize:"12px"}},
+      ...VID_USOS.map(([k,l])=>ce("label",{style:{display:"flex",gap:"5px",alignItems:"center",cursor:"pointer"}},
+        ce("input",{type:"checkbox",checked:usos.has(k),onchange:e=>{e.target.checked?usos.add(k):usos.delete(k); f.usos=[...usos].join(",");}}),l))),
+    ce("div",{style:{display:"flex",gap:"8px",marginTop:"14px",flexWrap:"wrap"}},
+      ce("button",{class:"btn",style:{padding:"10px 20px",background:PINK,color:"#fff"},onclick:salvar},"💾 Salvar vídeo"),
+      ce("button",{class:"btn",style:{padding:"10px 20px",background:"#f0f0f0",color:"#1a1a2e"},onclick:()=>{S.vidForm=null;render();}},"Cancelar")));
+}
+
+function buildVideos(){
+  if(!S.videos) S.videos=[];
+  const sm=(bg,c)=>({padding:"6px 12px",fontSize:"11px",background:bg,color:c});
+  let L=S.videos.slice();
+  if(S.vidUso) L=L.filter(v=>vidUsos(v).includes(S.vidUso));
+  const prodDe=v=>v.produto?S.products.find(p=>String(p.id)===String(v.produto)):null;
+  return ce("div",{},
+    ce("p",{style:{fontSize:"13px",color:"#888",marginBottom:"14px",lineHeight:"1.45"}},
+      "Guarde aqui os links dos vídeos que ficam na nuvem (Google Drive). Eles ficam salvos na planilha e servem para as divulgações, a campanha de resgate e os disparos feitos pelo Claude, sem precisar do arquivo no computador."),
+    buildVideoForm(),
+    ce("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",alignItems:"center",marginBottom:"12px"}},
+      S.vidForm?null:ce("button",{class:"btn",style:{padding:"9px 18px",background:PINK,color:"#fff"},onclick:()=>{S.vidForm={usos:""};render();window.scrollTo(0,0);}},"➕ Adicionar vídeo por link"),
+      ce("span",{style:{flex:"1"}}),
+      ...[["","Todos"],...VID_USOS].map(([v,l])=>ce("button",{class:"tab "+((S.vidUso||"")===v?"on":"off"),onclick:()=>{S.vidUso=v;render();}},l))),
+    L.length===0?ce("div",{style:{color:"#aaa",textAlign:"center",padding:"30px 0"}},S.videos.length?"Nenhum vídeo com esse uso.":"Nenhum vídeo ainda. Clique em \"Adicionar vídeo por link\"."):null,
+    ce("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,280px),1fr))",gap:"12px"}},
+      ...L.map(v=>{
+        const pv=vidPreview(v), p=prodDe(v);
+        const tela=pv?ce("iframe",{src:pv,allow:"autoplay",loading:"lazy",style:{width:"100%",height:"100%",border:"0"}})
+          :vidDireto(v)?ce("video",{src:v.link,controls:"",preload:"metadata",style:{width:"100%",height:"100%",background:"#000"}})
+          :ce("a",{href:v.link,target:"_blank",rel:"noopener",style:{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",color:"#fff",fontWeight:700}},"▶ Abrir vídeo");
+        return ce("div",{class:"card",style:{margin:0,padding:0,overflow:"hidden",display:"flex",flexDirection:"column"}},
+          ce("div",{style:{aspectRatio:"9/16",maxHeight:"420px",background:"#111"}},tela),
+          ce("div",{style:{padding:"10px 12px",display:"flex",flexDirection:"column",gap:"5px",flex:"1"}},
+            ce("div",{style:{fontWeight:800,fontSize:"14px"}},v.titulo||"Vídeo"),
+            p?ce("div",{style:{fontSize:"11px",color:PINK,fontWeight:700}},`👟 ${p.name}`):null,
+            vidUsos(v).length?ce("div",{style:{fontSize:"11px",color:"#888"}},vidUsos(v).map(k=>(VID_USOS.find(x=>x[0]===k)||[k,k])[1]).join(" · ")):null,
+            v.legenda?ce("pre",{style:{whiteSpace:"pre-wrap",fontFamily:"inherit",fontSize:"12px",lineHeight:"1.45",background:"#f7f0f5",borderRadius:"10px",padding:"8px 10px",margin:"2px 0",maxHeight:"120px",overflow:"auto"}},v.legenda):null,
+            !driveId(v.link)&&!vidDireto(v)?ce("div",{style:{fontSize:"11px",color:"#e65100"}},"Link fora do Google Drive: confira se abre sem login."):null,
+            ce("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap",marginTop:"auto",paddingTop:"6px"}},
+              ce("button",{class:"btn",style:sm("#e8f5e9","#2e7d32"),onclick:()=>window.open(`https://wa.me/?text=${encodeURIComponent(vidMsg(v))}`,"_blank")},"WhatsApp (link + legenda)"),
+              ce("button",{class:"btn",style:sm("#e3f2fd","#1565c0"),onclick:()=>copiaTexto(vidLink(v),"📋 Link copiado")},"Copiar link"),
+              v.legenda?ce("button",{class:"btn",style:sm("#e3f2fd","#1565c0"),onclick:()=>copiaTexto(v.legenda,"📋 Legenda copiada")},"Copiar legenda"):null,
+              ce("button",{class:"btn",style:sm("#f0f0f0","#1a1a2e"),onclick:()=>window.open(vidDownload(v),"_blank")},"⬇ Baixar"),
+              ce("button",{class:"btn",style:sm("#fff3e0","#e65100"),onclick:()=>{S.vidForm=Object.assign({},v);render();window.scrollTo(0,0);}},"Editar"),
+              ce("button",{class:"btn",style:sm("#ffebee","#c62828"),onclick:()=>{ if(!confirm(`Excluir o vídeo "${v.titulo}" da lista? (o arquivo no Drive continua lá)`)) return;
+                S.videos=S.videos.filter(x=>String(x.id)!==String(v.id)); persistVideos("🗑 Vídeo removido da lista."); }},"Excluir"))));
+      })),
+    ce("p",{style:{fontSize:"11px",color:"#888",textAlign:"center",marginTop:"12px",lineHeight:"1.45"}},
+      "Para o vídeo chegar rodando na conversa (e não como link), baixe e anexe no WhatsApp. Nos disparos automáticos o Claude baixa do Drive e anexa com a legenda."));
+}
+
 function buildShare(){
+  if(S.shModo==="videos") return ce("div",{},shAbas(),buildVideos());
   if(!S.shSel) S.shSel=[];                       // ids na ordem em que foram marcados
   if(S.shTexto===undefined) S.shTexto="";
   if(S.shSoEstoque===undefined) S.shSoEstoque=true;
@@ -4335,6 +4448,7 @@ function buildShare(){
   abertura.value=S.shTexto; abertura.addEventListener("input",e=>S.shTexto=e.target.value);
   const todosVis=lista.length>0&&lista.every(p=>sel.includes(String(p.id)));
   return ce("div",{},
+    shAbas(),
     ce("h3",{style:{marginBottom:"6px",fontSize:"17px"}},"📣 Compartilhar produtos"),
     ce("p",{style:{fontSize:"13px",color:"#888",marginBottom:"14px"}},"Marque os produtos e envie para o grupo de revendedores. Escolha abaixo o que vai na legenda: desmarque preço e link para que a revendedora possa repassar a foto sem as informações da loja."),
     ce("div",{class:"card",style:{position:"sticky",top:(((document.querySelector(".adm-header")||{}).offsetHeight||0)+8)+"px",zIndex:5,background:"rgba(18,8,38,.94)",backdropFilter:"blur(14px)",WebkitBackdropFilter:"blur(14px)"}},
@@ -4388,7 +4502,8 @@ function buildShare(){
             ce("div",{style:{fontSize:"11px",color:"#888"}},t.length?`Nº ${t.join(", ")}`:"sem numeração disponível"),
             ce("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap",marginTop:"auto",paddingTop:"6px"}},
               semLegenda?null:ce("button",{class:"btn",style:sm("#e3f2fd","#1565c0"),onclick:()=>copiaTexto(legendaAtacado(p),"📋 Legenda copiada")},"Copiar legenda"),
-              ce("button",{class:"btn",style:sm("#e8f5e9","#2e7d32"),onclick:()=>compartilhaUm(p)},"Compartilhar"))));
+              ce("button",{class:"btn",style:sm("#e8f5e9","#2e7d32"),onclick:()=>compartilhaUm(p)},"Compartilhar"),
+              ...vidsDoProduto(p).slice(0,1).map(v=>ce("button",{class:"btn",title:v.titulo,style:sm("#f3e5f5","#6a1b9a"),onclick:()=>window.open(`https://wa.me/?text=${encodeURIComponent(vidMsg(v))}`,"_blank")},"🎬 Vídeo")))));
       })));
 }
 

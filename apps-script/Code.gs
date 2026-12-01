@@ -18,6 +18,8 @@ const H_SAQ  = ["id","codigo","nome","valor","pix","status","solicitadoEm","atua
 const H_CRED = ["id","nome","phone","descricao","pedido","total","entrada","entradaForma","criado","multa","juros","periodicidade","status","cancelado","canceladoEm","obs","parcelas","contatos","cliente","avalista","promissorias"];
 // Compras das fábricas (reposição de estoque): uma linha por pedido feito à fábrica, com o frete
 const H_COMP = ["id","data","fabrica","numero","pares","valor","frete","total","forma","status","chegada","obs"];
+// Vídeos guardados em nuvem (Google Drive ou outro link), usados nas divulgações e campanhas
+const H_VID  = ["id","titulo","link","legenda","produto","usos","criado"];
 const DIAS_LIBERACAO = 1;   // comissão fica disponível para saque 1 dia depois da venda
 const SAQUE_MINIMO   = 10;  // R$
 const COMISSAO_PADRAO = 20; // % de quem se cadastra pelo link público (o Admin pode mudar em Afiliados)
@@ -50,7 +52,7 @@ function handleRequest(e) {
         // Visitante não vê preço de custo, pedidos, clientes nem afiliados
         const prods = loadProducts(ss);
         const out = { ok: true, admin: admin, products: admin ? prods : prods.map(x => { const c = Object.assign({}, x); delete c.cost; return c; }) };
-        if (admin) { out.orders = loadOrders(ss); out.crm = loadCRM(ss); out.afiliados = withLock_(() => ensureChaves_(ss)); out.saques = loadSaques(ss); out.comissaoPadrao = comissaoPadrao_(); out.cliques = resumoCliques_(ss); out.crediario = loadCrediario_(ss); out.compras = loadCompras_(ss); }
+        if (admin) { out.orders = loadOrders(ss); out.crm = loadCRM(ss); out.afiliados = withLock_(() => ensureChaves_(ss)); out.saques = loadSaques(ss); out.comissaoPadrao = comissaoPadrao_(); out.cliques = resumoCliques_(ss); out.crediario = loadCrediario_(ss); out.compras = loadCompras_(ss); out.videos = loadVideos_(ss); }
         return json_(out);
       }
       case "login":      return json_(login_(p.pass));
@@ -102,6 +104,13 @@ function handleRequest(e) {
         const lista = typeof p.compras === "string" ? JSON.parse(p.compras) : p.compras;
         if (!Array.isArray(lista)) return json_({ ok: false, error: "Lista de compras inválida." });
         withLock_(() => saveCompras_(ss, lista));
+        return json_({ ok: true });
+      }
+      case "saveVideos": {
+        if (!admin) return json_({ ok: false, auth: false, error: "Faça login novamente." });
+        const lista = typeof p.videos === "string" ? JSON.parse(p.videos) : p.videos;
+        if (!Array.isArray(lista)) return json_({ ok: false, error: "Lista de vídeos inválida." });
+        withLock_(() => saveVideos_(ss, lista));
         return json_({ ok: true });
       }
       case "saveProducts": case "saveOrders": case "saveCRM": case "saveAll": case "saveAfiliados": {
@@ -951,4 +960,22 @@ function saveCompras_(ss, lista) {
     return [String(c.id), "'" + String(c.data || ""), c.fabrica || "", "'" + String(c.numero || ""), Number(c.pares) || 0, v, f,
             Math.round((v + f) * 100) / 100, c.forma || "", c.status || "pedido", c.chegada ? "'" + c.chegada : "", c.obs || ""];
   }));
+}
+
+
+// ── VÍDEOS EM NUVEM (aba Compartilhar) ───────────────────────────────────────
+function loadVideos_(ss) {
+  const t = readSheet_(ss, "Videos");
+  if (!t) return [];
+  return t.rows.map(r => {
+    const o = rowObj_(t.hdr, r);
+    return { id: String(o.id), titulo: String(o.titulo || ""), link: String(o.link || ""), legenda: String(o.legenda || ""),
+             produto: String(o.produto || ""), usos: String(o.usos || ""), criado: String(o.criado || "") };
+  }).filter(v => v.link);
+}
+function saveVideos_(ss, lista) {
+  // texto que começa com = + - @ viraria fórmula na planilha: guarda como texto
+  const txt = v => { const t = String(v || ""); return /^[=+\-@]/.test(t) ? "'" + t : t; };
+  writeAll_(ss, "Videos", H_VID, lista.map(v => [String(v.id), txt(v.titulo), txt(v.link), txt(v.legenda),
+    String(v.produto || ""), v.usos || "", "'" + String(v.criado || "")]));
 }

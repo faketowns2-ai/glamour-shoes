@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.4.0";
+const VERSAO = "1.5.0";
 const GEN = ["Feminino", "Masculino", "Infantil"];
 
 // ─── datas no horário de Brasília ────────────────────────────────────────────
@@ -474,6 +474,23 @@ const TOOLS = [
                a_caminho: { compras: caminho.length, total: r2(caminho.reduce((s, c) => s + tot(c), 0)) },
                compras: doMes.map(c => ({ data: c.data, fabrica: c.fabrica, numero: c.numero, pares: c.pares, produtos: c.valor, frete: c.frete,
                  total: tot(c), pagamento: c.forma, situacao: c.status === "recebido" ? "recebido" : "a caminho", chegada: c.chegada || null, obs: c.obs })) };
+    }
+  },
+  {
+    name: "listar_videos", title: "Listar vídeos", annotations: LEITURA,
+    description: "Vídeos guardados em nuvem (Google Drive) no painel Admin > Compartilhar > Vídeos: nome, link para assistir, link de download direto, legenda, produto ligado e onde cada um é usado (resgate = campanha de resgate, revend = grupo de revendedores, centro = comunidade CENTRO, status = status/Instagram). Use o link de download para baixar e anexar o vídeo nos envios de WhatsApp.",
+    inputSchema: { type: "object", properties: {
+      uso: { type: "string", enum: ["resgate", "revend", "centro", "status"], description: "Filtra pelo uso." },
+      busca: { type: "string", description: "Parte do nome do vídeo." } } },
+    async run(a) {
+      let L = (await carrega()).videos || [];
+      if (a.uso) L = L.filter(v => String(v.usos || "").split(",").includes(a.uso));
+      if (a.busca) { const b = norm(a.busca); L = L.filter(v => norm(v.titulo).includes(b)); }
+      const did = l => { const s = String(l || ""); const m = s.match(/\/d\/([\w-]{20,})/) || s.match(/[?&]id=([\w-]{20,})/); return /google\.com/.test(s) && m ? m[1] : ""; };
+      return { total: L.length, videos: L.map(v => { const id = did(v.link); return {
+        id: v.id, nome: v.titulo, legenda: v.legenda, produto: v.produto || null, usos: String(v.usos || "").split(",").filter(Boolean), criado: v.criado,
+        link: id ? `https://drive.google.com/file/d/${id}/view` : v.link,
+        download: id ? `https://drive.usercontent.google.com/download?id=${id}&export=download` : v.link }; }) };
     }
   },
   {
