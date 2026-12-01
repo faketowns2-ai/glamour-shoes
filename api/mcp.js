@@ -78,7 +78,7 @@ function resumoProd(p, i) {
   return {
     pos: i + 1, id: String(p.id), codigo: p.code, nome: String(p.name || "").trim(), genero: p.gender,
     atacado: +p.price || 0, promo: promo(p) || null, desconto: descPct(p) ? descPct(p) + "%" : null,
-    varejo: varejo(p) || null, custo: +p.cost || 0, destaque: !!p.featured, oculto: oculto(p),
+    varejo: varejo(p) || null, custo: +p.cost || 0, destaque: !!p.featured, oculto: oculto(p), queima: !!(promo(p) && (p.stock || {})._queima) || undefined,
     numeracoes: tams(p), pares: pares(p), novo: novoTs(p) ? new Date(novoTs(p)).toISOString().slice(0, 10) : undefined
   };
 }
@@ -193,7 +193,7 @@ const TOOLS = [
   },
   {
     name: "atualizar_produtos", title: "Atualizar produtos", annotations: ESCRITA,
-    description: "Aplica as mesmas alterações a um ou mais produtos: preços, promoção (por valor ou % de desconto sobre o atacado), destaque, ocultar/mostrar, nome, descrição, gênero, custo. Primeiro mostra a prévia; grava só com confirmar=true.",
+    description: "Aplica as mesmas alterações a um ou mais produtos: preços, promoção (por valor ou % de desconto sobre o atacado), queima de estoque, destaque, ocultar/mostrar, nome, descrição, gênero, custo. Primeiro mostra a prévia; grava só com confirmar=true.",
     inputSchema: { type: "object", properties: {
       produtos: S_PRODS,
       alteracoes: { type: "object", properties: {
@@ -201,6 +201,7 @@ const TOOLS = [
         preco_promocional: { type: "number", description: "Preço promocional de atacado. 0 remove a promoção." },
         desconto_percentual: { type: "number", description: "Alternativa ao preco_promocional: % sobre o preço de atacado." },
         destaque: { type: "boolean" }, oculto: { type: "boolean" },
+        queima: { type: "boolean", description: "Marca como QUEIMA DE ESTOQUE (destaque no catálogo e na legenda do Compartilhar). Só vale com preço promocional." },
         nome: { type: "string" }, descricao: { type: "string" }, genero: { type: "string", enum: GEN } } },
       confirmar: S_CONF }, required: ["produtos", "alteracoes"] },
     async run(a) {
@@ -220,6 +221,8 @@ const TOOLS = [
         }
         if (c.preco_promocional != null) { if (+c.preco_promocional > 0) p.stock._promo = +c.preco_promocional; else delete p.stock._promo; }
         if (p.stock._promo && !(+p.stock._promo < +p.price)) erros.push(`${p.code}: promoção (${brl(p.stock._promo)}) precisa ser menor que o atacado (${brl(p.price)}).`);
+        if (c.queima != null) { if (c.queima) p.stock._queima = 1; else delete p.stock._queima; }
+        if (!p.stock._promo) delete p.stock._queima;
         if (c.destaque != null) p.featured = !!c.destaque;
         if (c.oculto != null) { if (c.oculto) p.stock._oculto = 1; else delete p.stock._oculto; }
         if (c.nome) p.name = c.nome;

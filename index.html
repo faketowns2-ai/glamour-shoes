@@ -35,6 +35,8 @@ const CADASTRO_AFI= /^\/seja-afiliado/i.test(location.pathname); // cadastro pú
 const promoOf     = p => { const v=+p.promo||0, b=+p.price||0; return v>0&&v<b?v:0; };
 const atacadoOf   = p => promoOf(p)||(+p.price||0);
 const descPct     = p => promoOf(p)?Math.round((1-promoOf(p)/(+p.price))*100):0;
+// QUEIMA DE ESTOQUE: marcação no JSON de estoque ("_queima"). Só vale junto com preço promocional.
+const queimaOf    = p => !!p.queima&&promoOf(p)>0;
 const priceOf     = p => VAREJO ? (+p.varejo||0) : atacadoOf(p);
 
 // BLACK FRIDAY: para desligar, troque ativo:true por false. Desliga sozinho após "fim".
@@ -302,6 +304,7 @@ function normProd(p){
   if("_oculto" in st){ p.hidden=!!st._oculto; delete st._oculto; }
   if("_varejo" in st){ const v=+st._varejo||0; delete st._varejo; if(!(+p.varejo>0)) p.varejo=v; }
   if("_promo" in st){ p.promo=+st._promo||0; delete st._promo; }
+  if("_queima" in st){ p.queima=!!st._queima; delete st._queima; }
   if("_fotos" in st){ p.fotos=Array.isArray(st._fotos)?st._fotos.filter(Boolean).map(limpaFoto):[]; delete st._fotos; }
   p.stock=st;
   return p;
@@ -309,11 +312,12 @@ function normProd(p){
 function normProds(arr){ return (arr||[]).map(normProd); }
 function prodsForSheet(){
   return S.products.map(p=>{
-    const {hidden,promo,fotos,...rest}=p;
+    const {hidden,promo,fotos,queima,...rest}=p;
     const st={...(p.stock||{})};
     if(hidden) st._oculto=1;
     if(+p.varejo>0) st._varejo=+p.varejo;
     if(promoOf(p)) st._promo=+promo;
+    if(queima&&promoOf(p)) st._queima=1;
     if(fotos&&fotos.length) st._fotos=fotos.slice(0,3);
     return {...rest,stock:st};
   });
@@ -853,7 +857,7 @@ function buildProductCard(p){
     ce("div",{style:{position:"relative",width:"100%",aspectRatio:"1/1",background:"#eee",overflow:"hidden"}},
       fotos.length?buildGaleria(p,fotos):ce("div",{style:{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",fontSize:"44px"}},"👠"),
       ehNovo(p)?ce("div",{class:"novo-tag",style:{top:p.featured?"38px":"10px"}},"Novo"):null,
-      promo?ce("div",{class:"promo-tag"},"🔥 PROMOÇÃO ",ce("b",{},`-${descPct(p)}%`)):null),
+      promo?ce("div",{class:"promo-tag"},queimaOf(p)?"🔥 QUEIMA DE ESTOQUE ":"🔥 PROMOÇÃO ",ce("b",{},`-${descPct(p)}%`)):null),
     ce("div",{style:{padding:"13px 15px"}},
       ce("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"4px"}},
         p.code?ce("div",{style:{fontSize:"11px",color:"#aaa"}},`Cód: ${p.code}`):ce("span"),
@@ -2272,7 +2276,8 @@ function buildInventario(A){
         ce("div",{style:{fontSize:"11px",color:"#888",borderTop:"1px solid #ddd",paddingTop:"2px"}},s)); }));
 
   // capital parado: maior valor a custo sem venda recente
-  const topCap=[...A.rows].filter(r=>r.pares>0).sort((a,b)=>(b.parado-a.parado)||(b.vCusto-a.vCusto)).slice(0,8);
+  const capTodos=[...A.rows].filter(r=>r.pares>0).sort((a,b)=>(b.parado-a.parado)||(b.vCusto-a.vCusto));
+  const topCap=S.invTodos?capTodos:capTodos.slice(0,8);
   const linha=(...cols)=>ce("div",{style:{display:"grid",gridTemplateColumns:"minmax(0,2.2fr) repeat(4,minmax(0,1fr))",gap:"8px",padding:"7px 0",borderTop:"1px solid #f0e6ec",fontSize:"12px",alignItems:"center"}},...cols);
   const cab=["Produto","Pares","A custo","Vendas 30d","Cobertura"].map((t,i)=>ce("div",{style:{fontSize:"11px",color:"#888",fontWeight:700,textAlign:i?"right":"left"}},t));
 
@@ -2316,13 +2321,81 @@ function buildInventario(A){
       ce("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:"8px"}},
         tit("Onde está o dinheiro (parados primeiro, depois maior valor a custo)"),
         ce("button",{class:"btn",style:{padding:"5px 12px",fontSize:"12px",background:"#e3f2fd",color:"#1565c0"},onclick:()=>invCSV(A)},"⬇ Exportar inventário (planilha)")),
+      ce("div",{style:{fontSize:"11px",color:"#888",marginBottom:"6px"}},"👆 Toque no produto para definir o preço promocional ou marcar como queima de estoque."),
       linha(...cab),
-      ...topCap.map(r=>linha(
-        ce("div",{style:{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},r.parado?"⏸ ":"",r.p.name),
+      ...topCap.map(r=>{ const el=linha(
+        ce("div",{style:{minWidth:0}},
+          ce("div",{style:{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600,textDecoration:"underline",textDecorationStyle:"dotted",textUnderlineOffset:"3px"}},r.parado?"⏸ ":"",r.p.name),
+          ce("div",{style:{fontSize:"10px",color:queimaOf(r.p)?"#ff3d00":"#888",fontWeight:queimaOf(r.p)?700:400}},
+            queimaOf(r.p)?`🔥 Queima: ${fmt(promoOf(r.p))}`:promoOf(r.p)?`Promo ${fmt(promoOf(r.p))} • custo ${fmt(r.cost)}`:`Atacado ${fmt(r.atac)} • custo ${fmt(r.cost)}`)),
         ce("div",{style:{textAlign:"right"}},r.pares),ce("div",{style:{textAlign:"right"}},fmt(r.vCusto)),
-        ce("div",{style:{textAlign:"right"}},r.vend30),ce("div",{style:{textAlign:"right",color:r.cobertura===Infinity||r.cobertura>90?"#e65100":"inherit"}},cob(r))))),
+        ce("div",{style:{textAlign:"right"}},r.vend30),ce("div",{style:{textAlign:"right",color:r.cobertura===Infinity||r.cobertura>90?"#e65100":"inherit"}},cob(r)));
+        el.style.cursor="pointer"; el.title="Definir preço promocional"; el.addEventListener("click",()=>openPromoRapida(r)); return el; }),
+      capTodos.length>8?ce("button",{class:"btn",style:{marginTop:"8px",padding:"6px 14px",fontSize:"12px",background:"#f0f0f0",color:"#1a1a2e"},onclick:()=>{S.invTodos=!S.invTodos;render();}},
+        S.invTodos?"Mostrar só os 8 primeiros":`Ver todos (${capTodos.length})`):null),
     ce("p",{style:{fontSize:"11px",color:"#888",margin:"8px 2px 18px"}},
       `Valores pelo estoque na tela (inclui alterações ainda não salvas). Vendas consideram só pedidos confirmados. Cobertura = pares em estoque ÷ média diária de vendas dos últimos ${INV_DIAS} dias.`));
+}
+// ─── PREÇO PROMOCIONAL RÁPIDO (aberto pela lista "Onde está o dinheiro") ─────
+function openPromoRapida(r){
+  const p=S.products.find(x=>String(x.id)===String(r.p.id)); if(!p) return;
+  const base=+p.price||0, custo=+p.cost||0;
+  const st={v:promoOf(p)?String(p.promo):"",queima:!!p.queima||!promoOf(p)};
+  const inp=ce("input",{type:"number",class:"inp",inputmode:"decimal",placeholder:`Menor que ${fmt(base)}`,style:{fontSize:"18px",fontWeight:700}});
+  inp.value=st.v;
+  const info=ce("div",{style:{fontSize:"12px",marginTop:"6px",minHeight:"34px",lineHeight:"1.5"}});
+  const chk=ce("input",{type:"checkbox"}); chk.checked=st.queima;
+  const prev=ce("pre",{style:{whiteSpace:"pre-wrap",fontFamily:"inherit",fontSize:"12px",lineHeight:"1.5",background:"#f7f0f5",borderRadius:"12px",padding:"10px",margin:"10px 0 0"}});
+  const atualiza=()=>{
+    st.v=inp.value; st.queima=chk.checked; const v=+st.v||0;
+    info.innerHTML=""; info.style.color="#888";
+    if(!v){ info.textContent=promoOf(p)?"Vazio = tira o produto da promoção.":"Digite o preço promocional de atacado."; }
+    else if(v>=base){ info.style.color="#c62828"; info.textContent=`Tem que ser menor que o atacado (${fmt(base)}).`; }
+    else{
+      const marg=v-custo;
+      info.appendChild(ce("div",{},`De ${fmt(base)} por ${fmt(v)} (-${Math.round((1-v/base)*100)}%)`));
+      info.appendChild(ce("div",{style:{fontWeight:700,color:custo>0&&marg<0?"#c62828":custo>0&&marg<5?"#e65100":"#2e7d32"}},
+        custo>0?(marg<0?`⚠️ Abaixo do custo: prejuízo de ${fmt(-marg)} por par`:`Lucro de ${fmt(marg)} por par (${Math.round(marg/v*100)}%)`):"Produto sem custo cadastrado"));
+    }
+    const sim={...p,promo:v,queima:st.queima}; const t=legendaAtacado(sim);
+    prev.textContent=v>0&&v<base?t:"A prévia da legenda aparece aqui.";
+  };
+  inp.addEventListener("input",atualiza); chk.addEventListener("change",atualiza);
+  const salvar=async(compartilhar)=>{
+    const v=+inp.value||0;
+    if(v>0&&v>=base) return toast(`O preço promocional tem que ser menor que o atacado (${fmt(base)}).`,4000);
+    if(v>0&&custo>0&&v<custo&&!confirm(`${fmt(v)} fica abaixo do custo (${fmt(custo)}). Salvar mesmo assim?`)) return;
+    const antes={promo:p.promo,queima:p.queima};
+    p.promo=v; p.queima=v>0&&chk.checked;
+    closeModal(); render();
+    const ok=await persistProducts(true);
+    if(!ok){ p.promo=antes.promo; p.queima=antes.queima; lsSet("gs_prod",S.products); render(); return; }
+    toast(v>0?(p.queima?`🔥 ${p.name}: queima de estoque por ${fmt(v)}`:`✅ ${p.name}: promoção por ${fmt(v)}`):`✅ ${p.name}: saiu da promoção`,3500);
+    if(compartilhar&&v>0){ if(!S.shSel) S.shSel=[]; if(!S.shSel.includes(String(p.id))) S.shSel.push(String(p.id)); S.adminTab="share"; render(); window.scrollTo(0,0); }
+  };
+  const img=ce("img",{src:p.image,alt:p.name,style:{width:"100%",height:"100%",objectFit:"cover"}}); img.addEventListener("error",()=>img.style.display="none");
+  const dado=(l,v)=>ce("div",{style:{flex:"1 1 80px",background:"#f7f0f5",borderRadius:"10px",padding:"7px 9px"}},
+    ce("div",{style:{fontSize:"10px",color:"#888"}},l),ce("div",{style:{fontWeight:800,fontSize:"13px"}},v));
+  openModal(ce("div",{},
+    ce("div",{style:{display:"flex",gap:"12px",alignItems:"center",marginBottom:"12px"}},
+      ce("div",{style:{width:"64px",height:"64px",borderRadius:"12px",overflow:"hidden",background:"#eee",flexShrink:0}},p.image?img:null),
+      ce("div",{style:{flex:1,minWidth:0}},
+        ce("div",{style:{fontWeight:800,fontSize:"15px"}},p.name),
+        ce("div",{style:{fontSize:"11px",color:"#888"}},`${p.code?"cód. "+p.code+" • ":""}${r.pares} pares • Nº ${tamsDe(p).join(", ")||"sem estoque"}`),
+        ce("div",{style:{fontSize:"11px",color:r.parado?"#e65100":"#888",fontWeight:r.parado?700:400}},`${r.parado?"⏸ Parado • ":""}Última venda: ${r.ult?r.ult.split("-").reverse().join("/"):"nunca"} • ${r.vend30} vendidos em ${INV_DIAS} dias`)),
+      ce("button",{style:{background:"none",border:"none",fontSize:"22px",color:"#ccc",alignSelf:"flex-start"},onclick:closeModal},"✕")),
+    ce("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"12px"}},
+      dado("Custo",fmt(custo)),dado("Atacado",fmt(base)),dado("Varejo",p.varejo?fmt(p.varejo):"sem preço"),dado("Promo atual",promoOf(p)?fmt(promoOf(p)):"nenhuma")),
+    ce("label",{style:{fontWeight:700,fontSize:"12px",display:"block",marginBottom:"4px"}},"🔥 Preço promocional de atacado (R$)"),
+    inp,info,
+    ce("label",{style:{display:"flex",gap:"8px",alignItems:"center",fontSize:"13px",fontWeight:700,cursor:"pointer",marginTop:"8px",color:"#d84315"}},
+      chk,"💥 Queima de estoque (destaque no catálogo e no Compartilhar)"),
+    prev,
+    ce("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginTop:"14px"}},
+      ce("button",{class:"btn",style:{flex:"1 1 140px",padding:"11px 0",borderRadius:"30px",background:PINK,color:"#fff"},onclick:()=>salvar(false)},"💾 Salvar"),
+      ce("button",{class:"btn",style:{flex:"1 1 140px",padding:"11px 0",borderRadius:"30px",background:"#e8f5e9",color:"#2e7d32"},onclick:()=>salvar(true)},"📣 Salvar e compartilhar"),
+      promoOf(p)?ce("button",{class:"btn",style:{flex:"1 1 100%",padding:"9px 0",borderRadius:"30px",background:"#ffebee",color:"#c62828",fontSize:"12px"},onclick:()=>{inp.value="";salvar(false);}},"Tirar da promoção"):null)));
+  atualiza(); setTimeout(()=>inp.focus(),50);
 }
 function buildStock(){
   if(!window._stockDraft) window._stockDraft=S.products.map(p=>({id:p.id,stock:{...p.stock}}));
@@ -4068,10 +4141,12 @@ function shCampos(){
 function legendaAtacado(p){
   const c=shCampos(), t=tamsDe(p), desc=String(p.desc||"").trim();
   const pr=promoOf(p);
-  return [c.preco&&pr?`🔥🔥 *PROMOÇÃO -${descPct(p)}%* 🔥🔥`:null,
+  const qm=queimaOf(p);
+  return [c.preco&&pr?(qm?`🔥💥 *QUEIMA DE ESTOQUE -${descPct(p)}%* 💥🔥`:`🔥🔥 *PROMOÇÃO -${descPct(p)}%* 🔥🔥`):null,
           c.nome?`*${String(p.name||"").trim().toUpperCase()}*`:null,
           c.preco?(pr?`💰 Atacado: de ~${fmt(p.price)}~ por *${fmt(pr)}*`:`💰 Atacado: ${fmt(p.price)}`):null,
           c.num?`📏 Numeração: ${t.length?t.join(", "):"consulte"}`:null,
+          c.preco&&qm?`❤️‍🔥 Últimos pares! Quem chegar primeiro leva.`:null,
           c.link?`🛒 ${linkProd(p)}`:null,
           c.desc&&desc?`📝 ${desc}`:null].filter(Boolean).join("\n");
 }
@@ -4288,6 +4363,7 @@ function buildShare(){
       ce("label",{style:{display:"flex",gap:"6px",alignItems:"center",fontSize:"13px",fontWeight:600,cursor:"pointer"}},
         ce("input",{type:"checkbox",checked:todosVis,onchange:e=>{lista.forEach(p=>marca(p,e.target.checked));render();}}),"Selecionar todos da lista"),
       ce("button",{class:"btn",style:sm("#fff3e0","#e65100"),onclick:()=>{todos.filter(p=>p.featured&&tamsDe(p).length).forEach(p=>marca(p,true));render();}},"+ Destaques"),
+      todos.some(p=>queimaOf(p)&&tamsDe(p).length)?ce("button",{class:"btn",style:sm("#ffebee","#d84315"),onclick:()=>{todos.filter(p=>queimaOf(p)&&tamsDe(p).length).forEach(p=>marca(p,true));render();}},"🔥 + Queima de estoque"):null,
       busca,
       ...[["","Todos"],["Feminino","Feminino"],["Masculino","Masculino"],["Infantil","Infantil"]].map(([v,l])=>
         ce("button",{class:"tab "+((S.shGen||"")===v?"on":"off"),onclick:()=>{S.shGen=v;render();}},l)),
@@ -4307,7 +4383,7 @@ function buildShare(){
             t.length?null:ce("div",{style:{position:"absolute",bottom:"8px",left:"8px",background:"#e53935",color:"#fff",fontSize:"10px",fontWeight:700,padding:"2px 8px",borderRadius:"10px"}},"SEM ESTOQUE")),
           ce("div",{style:{padding:"10px 12px",display:"flex",flexDirection:"column",gap:"4px",flex:"1"}},
             ce("div",{style:{fontWeight:700,fontSize:"13px",lineHeight:"1.25"}},p.name),
-            promoOf(p)?ce("div",{style:{fontSize:"11px",fontWeight:800,color:"#ff3d00"}},`🔥 PROMOÇÃO -${descPct(p)}%`):null,
+            promoOf(p)?ce("div",{style:{fontSize:"11px",fontWeight:800,color:"#ff3d00"}},queimaOf(p)?`🔥💥 QUEIMA DE ESTOQUE -${descPct(p)}%`:`🔥 PROMOÇÃO -${descPct(p)}%`):null,
             ce("div",{style:{fontSize:"13px"}},promoOf(p)?ce("s",{style:{color:"#999",marginRight:"5px"}},fmt(p.price)):null,ce("b",{style:{color:PINK}},fmt(atacadoOf(p))),ce("span",{style:{fontSize:"11px",color:"#888",marginLeft:"6px"}},p.code?`cód. ${p.code}`:"")),
             ce("div",{style:{fontSize:"11px",color:"#888"}},t.length?`Nº ${t.join(", ")}`:"sem numeração disponível"),
             ce("div",{style:{display:"flex",gap:"6px",flexWrap:"wrap",marginTop:"auto",paddingTop:"6px"}},
