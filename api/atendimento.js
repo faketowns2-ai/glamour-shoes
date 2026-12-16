@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.3.0";
+const VERSAO = "1.3.1";
 const IP_HANDLE = "yalleybr";                 // InfiniteTag sem o $
 const PIX_CHAVE = "96991219866";              // chave Pix (telefone)
 const LOJA = {
@@ -415,14 +415,16 @@ const TOOLS = [
     async run(a) {
       const tel = phoneKey(a.telefone);
       if (!telValido(tel)) return { erro: "Telefone inválido." };
-      const r = await pedidoDoCliente(tel, a.pedido, !!a.confirmar);
+      // cache: o Apps Script recusa cancelar pedido pago, então não precisa reler a planilha antes
+      const r = await pedidoDoCliente(tel, a.pedido);
       if (r.erro) return r;
       const o = r.o;
       if (o.status === "cancelled") return a.confirmar ? { salvo: true, ja_estava_cancelado: true, cancelado: resumoPedido(o) } : { erro: "Este pedido já está cancelado.", pedido: resumoPedido(o) };
       if (!ehAberto(o)) return { erro: `Este pedido está "${etapa(o)}". Cancelamento ou troca de pedido pago é com um atendente.` };
       if (!a.confirmar) return { previa: true, mensagem: "Nada foi cancelado. Confirme com o cliente.", pedido: resumoPedido(o) };
-      await admin({ action: "pedidoEstoque", id: String(o.id), acao: "cancelar" });
+      const x = await admin({ action: "pedidoEstoque", id: String(o.id), acao: "cancelar" }).catch(e => ({ ok: false, error: e.message }));
       limpaCache();
+      if (x && x.ok === false) return { erro: "A loja não cancelou: " + (x.error || "erro") + ". Passe para um atendente." };
       return { salvo: true, cancelado: resumoPedido({ ...o, status: "cancelled" }) };
     }
   },
