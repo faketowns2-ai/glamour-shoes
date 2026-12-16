@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.2.0";
+const VERSAO = "1.3.0";
 const IP_HANDLE = "yalleybr";                 // InfiniteTag sem o $
 const PIX_CHAVE = "96991219866";              // chave Pix (telefone)
 const LOJA = {
@@ -167,6 +167,8 @@ function resumoPedido(o) {
   };
 }
 const ehAberto = o => o.status === "pending" && !o.pago;
+const assin = x => x.map(i => String(i.pid) + "|" + String(i.size) + "|" + (+i.qty || 1)).sort().join(",");
+const GRAVADOS = new Map();   // telefone#itens -> pedido gravado nesta instância (para repetições)
 
 // Confere o telefone, os itens e monta o carrinho no formato do site
 function montaCarrinho(P, itens, modo, devolvido) {
@@ -300,7 +302,7 @@ const TOOLS = [
       const tel = phoneKey(a.telefone);
       if (!telValido(tel)) return { erro: "Telefone inválido." };
       const lim = Date.now() - 90 * 864e5;
-      const [todos, cli] = await Promise.all([meusPedidos(tel), gas({ action: "lookupClient", phone: tel }).catch(() => ({}))]);
+      const [todos, cli] = await Promise.all([meusPedidos(tel, true), gas({ action: "lookupClient", phone: tel }).catch(() => ({}))]);
       const L = todos.filter(o => !(+o.id > 1e12) || +o.id >= lim);
       const nome = cli.nome;
       return { cliente: nome || null, total: L.length, pedidos: L.slice(0, 10).map(resumoPedido) };
@@ -318,27 +320,42 @@ const TOOLS = [
       if (!telValido(tel)) return { erro: "Telefone inválido." };
       const nome = String(a.nome || "").trim().slice(0, 80);
       if (!nome) return { erro: "Pergunte o nome do cliente." };
-      const [P, meus] = a.confirmar ? await Promise.all([produtosPublicos(true), meusPedidos(tel, true)]) : [await produtosPublicos(), null];
-      // Repetição da mesma gravação (o Leona às vezes desiste de esperar e chama de novo): devolve o pedido que já foi gravado
-      if (meus) {
-        const assin = x => x.map(i => String(i.pid) + "|" + String(i.size) + "|" + (+i.qty || 1)).sort().join(",");
-        const pedido = [].concat(a.itens || []).map(it => { const m = acha(P.filter(p => !oculto(p)), it.produto); return { pid: m.length === 1 ? m[0].id : "?", size: String(it.numeracao || "").trim(), qty: Math.floor(+it.quantidade || 1) }; });
-        const igual = meus.find(o => ehAberto(o) && Date.now() - (+o.id || 0) < 15 * 60 * 1000 && assin((o.items || []).map(i => ({ pid: i.pid || i.productId, size: i.size, qty: i.qty }))) === assin(pedido));
-        if (igual) return { salvo: true, ja_estava_gravado: true, pedido: String(igual.id), ...resumoPedido(igual),
-          reserva: `Os pares ficam reservados por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, o pedido é cancelado.`,
-          proximo_passo: "O pedido já estava gravado. Siga normalmente: informe o número e ofereça o link de pagamento (ferramenta pagamento)." };
+      // Leitura pelo cache: na gravação o Apps Script confere o estoque de novo. Assim confirmar faz só UMA chamada à planilha.
+      const P = await produtosPublicos();
+      const pedido = [].concat(a.itens || []).map(it => { const m = acha(P.filter(p => !oculto(p)), it.produto); return { pid: m.length === 1 ? String(m[0].id) : "?", size: String(it.numeracao || "").trim(), qty: Math.floor(+it.quantidade || 1) }; });
+      const chave = tel + "#" + assin(pedido);
+      const jaGravado = o => ({ salvo: true, ja_estava_gravado: true, pedido: String(o.id), ...resumoPedido(o),
+        reserva: `Os pares ficam reservados por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, o pedido é cancelado.`,
+        proximo_passo: "O pedido já estava gravado. Siga normalmente: informe o número e ofereça o link de pagamento (ferramenta pagamento)." });
+      // Repetição da mesma gravação (o Leona às vezes desiste de esperar e chama de novo)
+      const igualRecente = L => L.find(o => ehAberto(o) && Date.now() - (+o.id || 0) < 15 * 60 * 1000 && assin((o.items || []).map(i => ({ pid: i.pid || i.productId, size: i.size, qty: i.qty }))) === assin(pedido));
+      if (a.confirmar) {
+        const g = GRAVADOS.get(chave);
+        if (g && Date.now() - g.em < 15 * 60 * 1000) {
+          const o = (await meusPedidos(tel)).find(x => String(x.id) === g.id) || (await meusPedidos(tel, true)).find(x => String(x.id) === g.id);
+          if (o && ehAberto(o)) return jaGravado(o);
+        }
       }
       const c = montaCarrinho(P, a.itens, modo);
-      if (c.erros.length) return { erro: "Ajuste o pedido com o cliente.", detalhes: c.erros };
+      if (c.erros.length) {
+        if (a.confirmar) { const o = igualRecente(await meusPedidos(tel, true)); if (o) return jaGravado(o); }
+        return { erro: "Ajuste o pedido com o cliente.", detalhes: c.erros };
+      }
       const end = limpaEndereco(a.endereco);
       const resumo = { cliente: nome, tipo: modo, itens: c.linhas.map(l => `${l.qtd}x ${l.produto} nº ${l.numeracao}: ${brl(l.preco)} cada`),
         pares: c.totalPares, total: brl(c.total), entrega: end ? `${end.rua}, ${end.numero}, ${end.bairro}` : "retirada na loja" };
       if (!a.confirmar) return { previa: true, mensagem: "Nada foi gravado. Repita o resumo ao cliente e só chame de novo com confirmar=true quando ele confirmar.", ...resumo };
-      const abertos = meus.filter(ehAberto);
+      const abertos = (await meusPedidos(tel)).filter(ehAberto);   // cache: limite aproximado de pedidos abertos
       if (abertos.length >= MAX_PEDIDOS_ABERTOS) return { erro: `Este telefone já tem ${abertos.length} pedidos aguardando pagamento. Ofereça editar um deles (editar_pedido) ou passe para um atendente.`, pedidos: abertos.map(resumoPedido) };
       const d = await gas({ action: "createOrder", mode: modo, client: nome, phone: tel, items: c.items, endereco: end || undefined });
       limpaCache();
-      if (!d || !d.ok) return { erro: (d && d.error) || "A loja não aceitou o pedido agora." };
+      if (!d || !d.ok) {
+        // pode ser repetição vinda de outra instância: o pedido igual já existe e segurou o estoque
+        const o = igualRecente(await meusPedidos(tel, true));
+        if (o) return jaGravado(o);
+        return { erro: (d && d.error) || "A loja não aceitou o pedido agora." };
+      }
+      GRAVADOS.set(chave, { id: String(d.id), em: Date.now() });
       return { salvo: true, pedido: String(d.id), ...resumo, total: brl(d.total),
         reserva: `Os pares ficam reservados por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, o pedido é cancelado.`,
         proximo_passo: "Ofereça o link de pagamento (ferramenta pagamento)." };
