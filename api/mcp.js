@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.5.0";
+const VERSAO = "1.6.0";
 const GEN = ["Feminino", "Masculino", "Infantil"];
 
 // ─── datas no horário de Brasília ────────────────────────────────────────────
@@ -129,6 +129,16 @@ const LEITURA = { readOnlyHint: true, openWorldHint: false };
 const ESCRITA = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const TOOLS = [
+  {
+    name: "chave_atendimento", title: "Endereço do MCP de atendimento", annotations: LEITURA,
+    description: "Devolve o endereço (com a chave) do MCP de ATENDIMENTO, o conector restrito usado pelo agente de IA que atende clientes no WhatsApp (Leona). Ele só vê catálogo e pedidos do próprio telefone do cliente; não acessa custo, preço, estoque manual nem comissões.",
+    inputSchema: { type: "object", properties: {} },
+    async run() {
+      const k = require("./atendimento.js").chaveAtendimento();
+      if (!k) return { erro: "GS_MCP_KEY não configurada." };
+      return { endereco: `${SITE}/api/atendimento?k=${k}` };
+    }
+  },
   {
     name: "resumo_loja", title: "Resumo da loja", annotations: LEITURA,
     description: "Visão geral da Glamour Shoes: produtos (visíveis, ocultos, esgotados, promoções, destaques), pedidos pendentes e faturamento recente, afiliadas pendentes e saques pendentes.",
