@@ -12,14 +12,14 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.0.0";
+const VERSAO = "1.1.0";
 const IP_HANDLE = "yalleybr";                 // InfiniteTag sem o $
 const PIX_CHAVE = "96991219866";              // chave Pix (telefone)
 const LOJA = {
   endereco: "Avenida Mendonça Furtado, 184, Centro (em frente ao Mundo das Unhas), Macapá/AP",
   horario: "segunda a sábado, das 8h às 18h"
 };
-const MIN_PARES_ATACADO = 4;                  // atacado: compras acima de 3 pares variados
+const MIN_PARES_ATACADO = 1;                  // no WhatsApp da loja o atendimento é sempre com preço de atacado, sem mínimo de pares
 const MAX_PEDIDOS_ABERTOS = 2;                // por telefone, para ninguém travar o estoque com reservas
 const MAX_PARES_PEDIDO = 30;
 const RESERVA_HORAS = 48;
@@ -92,7 +92,6 @@ const fotoBoa = u => String(u || "").replace(/-(480|640)-0\.webp$/, "-1024-1024.
 function cartao(p) {
   return {
     codigo: String(p.code), nome: String(p.name || "").replace(/\s+/g, " ").trim(), genero: p.gender,
-    preco_varejo: varejo(p) || null,
     preco_atacado: atacado(p) || null,
     preco_atacado_sem_promocao: promo(p) ? +p.price : undefined,
     promocao: promo(p) ? `-${descPct(p)}%` : undefined,
@@ -100,7 +99,7 @@ function cartao(p) {
     numeracoes_disponiveis: tams(p),
     descricao: String(p.desc || "").trim() || undefined,
     foto: fotoBoa(p.image),
-    link: `${SITE}/varejo?p=${encodeURIComponent(p.id)}`
+    link: `${SITE}/?p=${encodeURIComponent(p.id)}`
   };
 }
 function acha(prods, ref) {
@@ -157,7 +156,7 @@ function montaCarrinho(P, itens, modo, devolvido) {
   const totalPares = items.reduce((s, x) => s + x.qty, 0);
   if (!erros.length && !items.length) erros.push("Nenhum item no pedido.");
   if (totalPares > MAX_PARES_PEDIDO) erros.push(`Pedido com mais de ${MAX_PARES_PEDIDO} pares: passe para um atendente humano.`);
-  if (modo === "atacado" && totalPares < MIN_PARES_ATACADO) erros.push(`Preço de atacado só vale a partir de ${MIN_PARES_ATACADO} pares (acima de 3 pares variados). Este pedido tem ${totalPares}. Use o preço de varejo ou inclua mais pares.`);
+  if (modo === "atacado" && totalPares < MIN_PARES_ATACADO) erros.push(`Preço de atacado só vale a partir de ${MIN_PARES_ATACADO} pares. Este pedido tem ${totalPares}.`);
   const total = r2(linhas.reduce((s, l) => s + l.qtd * l.preco, 0));
   return { erros, items, linhas, total, totalPares };
 }
@@ -205,7 +204,7 @@ const S_ITENS = { type: "array", description: "Itens do pedido.", items: { type:
   produto: { type: "string", description: "Código do produto (preferível) ou nome." },
   numeracao: { type: "string", description: "Numeração, ex.: \"37\"." },
   quantidade: { type: "number", description: "Padrão 1." } }, required: ["produto", "numeracao"] } };
-const S_MODO = { type: "string", enum: ["varejo", "atacado"], description: "varejo = cliente final (padrão). atacado = revenda, só a partir de 4 pares." };
+const S_MODO = { type: "string", enum: ["atacado", "varejo"], description: "atacado = padrão do atendimento no WhatsApp da loja. varejo = só se a loja pedir." };
 const S_END = { type: "object", description: "Só se o cliente quiser entrega. Sem endereço = retirada na loja.", properties: {
   rua: { type: "string" }, numero: { type: "string" }, bairro: { type: "string" }, complemento: { type: "string" },
   cidade: { type: "string" }, uf: { type: "string" }, cep: { type: "string" } } };
@@ -221,14 +220,14 @@ const TOOLS = [
     async run() {
       return { loja: "Glamour Shoes", endereco_retirada: LOJA.endereco, horario: LOJA.horario, site: SITE + "/varejo",
         pagamento: { link_infinitepay: "cartão de crédito, débito ou Pix pelo link gerado na ferramenta pagamento (confirma sozinho)", infinitetag: "$" + IP_HANDLE, pix: PIX_CHAVE + " (telefone)" },
-        regras: [`Atacado só a partir de ${MIN_PARES_ATACADO} pares variados; abaixo disso é preço de varejo.`,
+        regras: ["No WhatsApp da loja, todo pedido é com preço de atacado (com as promoções), sem quantidade mínima.",
           `O pedido segura o estoque por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, ele é cancelado e os pares voltam para a venda.`,
           "Retirada na loja no horário de funcionamento. Entrega: combinar com a loja."] };
     }
   },
   {
     name: "catalogo", title: "Catálogo", annotations: LEITURA,
-    description: "Produtos à venda com estoque: código, nome, preço de varejo, preço de atacado (com promoção), numerações disponíveis, descrição, foto e link. Filtros opcionais.",
+    description: "Produtos à venda com estoque: código, nome, preço de atacado (com promoção, é o preço usado no atendimento), numerações disponíveis, descrição, foto e link. Filtros opcionais.",
     inputSchema: { type: "object", properties: {
       busca: { type: "string", description: "Parte do nome, marca, cor ou código. Ex.: vans, all star, preto." },
       genero: { type: "string", enum: GEN }, numeracao: { type: "string", description: "Só o que tem essa numeração. Ex.: \"37\"." },
@@ -277,7 +276,7 @@ const TOOLS = [
       telefone: S_TEL, nome: { type: "string", description: "Nome do cliente." }, modo: S_MODO, itens: S_ITENS, endereco: S_END, confirmar: S_CONF },
       required: ["telefone", "nome", "itens"] },
     async run(a) {
-      const tel = phoneKey(a.telefone), modo = a.modo === "atacado" ? "atacado" : "varejo";
+      const tel = phoneKey(a.telefone), modo = a.modo === "varejo" ? "varejo" : "atacado";
       if (!telValido(tel)) return { erro: "Telefone inválido." };
       const nome = String(a.nome || "").trim().slice(0, 80);
       if (!nome) return { erro: "Pergunte o nome do cliente." };
@@ -311,7 +310,7 @@ const TOOLS = [
       if (r.erro) return r;
       const o = r.o;
       if (!ehAberto(o)) return { erro: `Este pedido está "${etapa(o)}" e não pode mais ser editado por aqui. Passe para um atendente.` };
-      const modo = a.modo ? (a.modo === "atacado" ? "atacado" : "varejo") : (o.origin === "varejo" ? "varejo" : "atacado");
+      const modo = a.modo ? (a.modo === "varejo" ? "varejo" : "atacado") : (o.origin === "varejo" ? "varejo" : "atacado");
       const P = await produtosPublicos();
       const dev = {};
       if ((o.pagamento || {})._estoque !== false) (o.items || []).forEach(i => { const k = (i.pid || i.productId) + "|" + i.size; dev[k] = (dev[k] || 0) + (+i.qty || 0); });
@@ -385,7 +384,7 @@ const TOOLS = [
 // ─── protocolo MCP (HTTP sem sessão, respostas JSON) ─────────────────────────
 const INSTRUCOES = "Ferramentas de atendimento da loja Glamour Shoes (calçados, Macapá/AP), para conversar com o cliente no WhatsApp. " +
   "Use sempre o telefone da própria conversa. Antes de gravar (criar, editar, cancelar), mostre o resumo e só grave com confirmar=true depois do 'sim' do cliente. " +
-  "Preço padrão é varejo; atacado só a partir de 4 pares. Ao mostrar produto, mande a foto junto com a descrição.";
+  "Preço padrão é o de atacado (com promoção), sem mínimo de pares. Ao mostrar produto, mande a foto junto com a descrição.";
 
 async function lerCorpo(req) {
   if (req.body !== undefined) return typeof req.body === "string" ? JSON.parse(req.body || "null") : req.body;
