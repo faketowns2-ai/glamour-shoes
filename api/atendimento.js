@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.1.0";
+const VERSAO = "1.2.0";
 const IP_HANDLE = "yalleybr";                 // InfiniteTag sem o $
 const PIX_CHAVE = "96991219866";              // chave Pix (telefone)
 const LOJA = {
@@ -62,8 +62,27 @@ async function admin(body) {
   if (!d || d.ok === false) throw new Error((d && d.error) || "Erro na planilha.");
   return d;
 }
-const produtosPublicos = async () => (await gas({ action: "load" })).products || [];   // sem custo
-const pedidosTodos = async () => (await admin({ action: "load" })).orders || [];
+// Cache curto em memória (vale enquanto a função do Vercel estiver "quente"). Leituras usam o cache;
+// gravações sempre leem a planilha de novo e limpam o cache, e o Apps Script confere o estoque de novo ao gravar.
+const CACHE_PRODUTOS_MS = 45 * 1000, CACHE_PEDIDOS_MS = 20 * 1000;
+const CACHE = { prods: null, prodsEm: 0, peds: null, pedsEm: 0, prodsP: null, pedsP: null };
+function limpaCache() { CACHE.prods = CACHE.peds = null; CACHE.prodsEm = CACHE.pedsEm = 0; }
+async function produtosPublicos(fresco) {      // sem custo
+  if (!fresco && CACHE.prods && Date.now() - CACHE.prodsEm < CACHE_PRODUTOS_MS) return CACHE.prods;
+  if (!fresco && CACHE.prodsP) return CACHE.prodsP;
+  const pr = gas({ action: "load" }).then(d => { CACHE.prods = d.products || []; CACHE.prodsEm = Date.now(); return CACHE.prods; });
+  CACHE.prodsP = pr; try { return await pr; } finally { CACHE.prodsP = null; }
+}
+async function pedidosTodos(fresco) {
+  if (!fresco && CACHE.peds && Date.now() - CACHE.pedsEm < CACHE_PEDIDOS_MS) return CACHE.peds;
+  if (!fresco && CACHE.pedsP) return CACHE.pedsP;
+  const pr = admin({ action: "load" }).then(d => {
+    CACHE.peds = d.orders || []; CACHE.pedsEm = Date.now();
+    if (Array.isArray(d.products)) { CACHE.prods = d.products.map(x => { const c = Object.assign({}, x); delete c.cost; return c; }); CACHE.prodsEm = Date.now(); }
+    return CACHE.peds;
+  });
+  CACHE.pedsP = pr; try { return await pr; } finally { CACHE.pedsP = null; }
+}
 
 // ─── utilidades ─────────────────────────────────────────────────────────────
 const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -102,12 +121,28 @@ function cartao(p) {
     link: `${SITE}/?p=${encodeURIComponent(p.id)}`
   };
 }
+// "marrom" acha "MARRON", "pretu" acha "PRETO": palavra igual, contida, ou com 1 letra de diferença (palavras de 4+ letras)
+function dist1(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+function casaBusca(p, busca) {
+  const alvo = norm(p.name + " " + p.code), toks = alvo.split(/\s+/);
+  return norm(busca).split(/\s+/).filter(Boolean).every(w => alvo.includes(w) || (w.length >= 4 && toks.some(t => dist1(w, t))));
+}
 function acha(prods, ref) {
   const r = norm(ref);
   if (!r) return [];
   let m = prods.filter(p => norm(p.code) === r || norm(p.id) === r);
   if (!m.length) m = prods.filter(p => norm(p.name).replace(/\s+/g, " ") === r);
   if (!m.length) m = prods.filter(p => norm(p.name).replace(/\s+/g, " ").includes(r));
+  if (!m.length) m = prods.filter(p => casaBusca(p, ref));
   return m;
 }
 function etapa(o) {
@@ -167,12 +202,14 @@ function limpaEndereco(e) {
     cidade: s(e.cidade, 80) || "Macapá", uf: (s(e.uf, 2) || "AP").toUpperCase(), complemento: s(e.complemento, 120) };
   return o.rua ? o : null;
 }
-async function meusPedidos(tel) {
-  const O = await pedidosTodos();
+async function meusPedidos(tel, fresco) {
+  const O = await pedidosTodos(fresco);
   return O.filter(o => mesmoTel(o.phone, tel)).sort((a, b) => (+b.id || 0) - (+a.id || 0));
 }
-async function pedidoDoCliente(tel, id) {
-  const L = await meusPedidos(tel);
+async function pedidoDoCliente(tel, id, fresco) {
+  let L = await meusPedidos(tel, fresco);
+  // o cache pode ainda não ter um pedido recém-criado: confere a planilha antes de dizer que não existe
+  if (!fresco && (id ? !L.some(x => String(x.id) === String(id).trim()) : !L.some(ehAberto))) L = await meusPedidos(tel, true);
   if (id) {
     const o = L.find(x => String(x.id) === String(id).trim());
     if (!o) return { erro: "Pedido não encontrado para este telefone." };
@@ -229,12 +266,12 @@ const TOOLS = [
     name: "catalogo", title: "Catálogo", annotations: LEITURA,
     description: "Produtos à venda com estoque: código, nome, preço de atacado (com promoção, é o preço usado no atendimento), numerações disponíveis, descrição, foto e link. Filtros opcionais.",
     inputSchema: { type: "object", properties: {
-      busca: { type: "string", description: "Parte do nome, marca, cor ou código. Ex.: vans, all star, preto." },
+      busca: { type: "string", description: "Palavras do nome, marca, cor ou código. Ex.: vans, all star preto, vans marrom. Aceita pequenas diferenças de grafia." },
       genero: { type: "string", enum: GEN }, numeracao: { type: "string", description: "Só o que tem essa numeração. Ex.: \"37\"." },
       so_promocao: { type: "boolean" }, limite: { type: "number", description: "Padrão 20." } } },
     async run(a) {
       let L = (await produtosPublicos()).filter(p => !oculto(p) && pares(p) > 0);
-      if (a.busca) { const t = norm(a.busca).split(/\s+/); L = L.filter(p => t.every(w => norm(p.name + " " + p.code).includes(w))); }
+      if (a.busca) L = L.filter(p => casaBusca(p, a.busca));
       if (a.genero) L = L.filter(p => p.gender === a.genero);
       if (a.numeracao) L = L.filter(p => (+((p.stock || {})[String(a.numeracao)]) || 0) > 0);
       if (a.so_promocao) L = L.filter(p => promo(p));
@@ -263,8 +300,9 @@ const TOOLS = [
       const tel = phoneKey(a.telefone);
       if (!telValido(tel)) return { erro: "Telefone inválido." };
       const lim = Date.now() - 90 * 864e5;
-      const L = (await meusPedidos(tel)).filter(o => !(+o.id > 1e12) || +o.id >= lim);
-      const nome = (await gas({ action: "lookupClient", phone: tel })).nome;
+      const [todos, cli] = await Promise.all([meusPedidos(tel), gas({ action: "lookupClient", phone: tel }).catch(() => ({}))]);
+      const L = todos.filter(o => !(+o.id > 1e12) || +o.id >= lim);
+      const nome = cli.nome;
       return { cliente: nome || null, total: L.length, pedidos: L.slice(0, 10).map(resumoPedido) };
     }
   },
@@ -280,16 +318,26 @@ const TOOLS = [
       if (!telValido(tel)) return { erro: "Telefone inválido." };
       const nome = String(a.nome || "").trim().slice(0, 80);
       if (!nome) return { erro: "Pergunte o nome do cliente." };
-      const P = await produtosPublicos();
+      const [P, meus] = a.confirmar ? await Promise.all([produtosPublicos(true), meusPedidos(tel, true)]) : [await produtosPublicos(), null];
+      // Repetição da mesma gravação (o Leona às vezes desiste de esperar e chama de novo): devolve o pedido que já foi gravado
+      if (meus) {
+        const assin = x => x.map(i => String(i.pid) + "|" + String(i.size) + "|" + (+i.qty || 1)).sort().join(",");
+        const pedido = [].concat(a.itens || []).map(it => { const m = acha(P.filter(p => !oculto(p)), it.produto); return { pid: m.length === 1 ? m[0].id : "?", size: String(it.numeracao || "").trim(), qty: Math.floor(+it.quantidade || 1) }; });
+        const igual = meus.find(o => ehAberto(o) && Date.now() - (+o.id || 0) < 15 * 60 * 1000 && assin((o.items || []).map(i => ({ pid: i.pid || i.productId, size: i.size, qty: i.qty }))) === assin(pedido));
+        if (igual) return { salvo: true, ja_estava_gravado: true, pedido: String(igual.id), ...resumoPedido(igual),
+          reserva: `Os pares ficam reservados por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, o pedido é cancelado.`,
+          proximo_passo: "O pedido já estava gravado. Siga normalmente: informe o número e ofereça o link de pagamento (ferramenta pagamento)." };
+      }
       const c = montaCarrinho(P, a.itens, modo);
       if (c.erros.length) return { erro: "Ajuste o pedido com o cliente.", detalhes: c.erros };
       const end = limpaEndereco(a.endereco);
       const resumo = { cliente: nome, tipo: modo, itens: c.linhas.map(l => `${l.qtd}x ${l.produto} nº ${l.numeracao}: ${brl(l.preco)} cada`),
         pares: c.totalPares, total: brl(c.total), entrega: end ? `${end.rua}, ${end.numero}, ${end.bairro}` : "retirada na loja" };
       if (!a.confirmar) return { previa: true, mensagem: "Nada foi gravado. Repita o resumo ao cliente e só chame de novo com confirmar=true quando ele confirmar.", ...resumo };
-      const abertos = (await meusPedidos(tel)).filter(ehAberto);
+      const abertos = meus.filter(ehAberto);
       if (abertos.length >= MAX_PEDIDOS_ABERTOS) return { erro: `Este telefone já tem ${abertos.length} pedidos aguardando pagamento. Ofereça editar um deles (editar_pedido) ou passe para um atendente.`, pedidos: abertos.map(resumoPedido) };
       const d = await gas({ action: "createOrder", mode: modo, client: nome, phone: tel, items: c.items, endereco: end || undefined });
+      limpaCache();
       if (!d || !d.ok) return { erro: (d && d.error) || "A loja não aceitou o pedido agora." };
       return { salvo: true, pedido: String(d.id), ...resumo, total: brl(d.total),
         reserva: `Os pares ficam reservados por ${RESERVA_HORAS} horas. Sem pagamento nesse prazo, o pedido é cancelado.`,
@@ -306,12 +354,11 @@ const TOOLS = [
     async run(a) {
       const tel = phoneKey(a.telefone);
       if (!telValido(tel)) return { erro: "Telefone inválido." };
-      const r = await pedidoDoCliente(tel, a.pedido);
+      const [r, P] = await Promise.all([pedidoDoCliente(tel, a.pedido, !!a.confirmar), produtosPublicos(!!a.confirmar)]);
       if (r.erro) return r;
       const o = r.o;
       if (!ehAberto(o)) return { erro: `Este pedido está "${etapa(o)}" e não pode mais ser editado por aqui. Passe para um atendente.` };
       const modo = a.modo ? (a.modo === "varejo" ? "varejo" : "atacado") : (o.origin === "varejo" ? "varejo" : "atacado");
-      const P = await produtosPublicos();
       const dev = {};
       if ((o.pagamento || {})._estoque !== false) (o.items || []).forEach(i => { const k = (i.pid || i.productId) + "|" + i.size; dev[k] = (dev[k] || 0) + (+i.qty || 0); });
       const c = montaCarrinho(P, a.itens, modo, dev);
@@ -323,6 +370,7 @@ const TOOLS = [
       const cria = () => gas({ action: "createOrder", mode: modo, client: o.client, phone: tel, items: c.items, endereco: end || undefined });
       // 1) tenta criar o novo com o antigo ainda reservado; 2) se faltar estoque, libera o antigo e tenta de novo;
       // 3) se ainda falhar, recria o pedido antigo para o cliente não perder os pares
+      limpaCache();
       let d = await cria();
       if (d && d.ok) await admin({ action: "pedidoEstoque", id: String(o.id), acao: "cancelar" });
       else {
@@ -350,12 +398,14 @@ const TOOLS = [
     async run(a) {
       const tel = phoneKey(a.telefone);
       if (!telValido(tel)) return { erro: "Telefone inválido." };
-      const r = await pedidoDoCliente(tel, a.pedido);
+      const r = await pedidoDoCliente(tel, a.pedido, !!a.confirmar);
       if (r.erro) return r;
       const o = r.o;
+      if (o.status === "cancelled") return a.confirmar ? { salvo: true, ja_estava_cancelado: true, cancelado: resumoPedido(o) } : { erro: "Este pedido já está cancelado.", pedido: resumoPedido(o) };
       if (!ehAberto(o)) return { erro: `Este pedido está "${etapa(o)}". Cancelamento ou troca de pedido pago é com um atendente.` };
       if (!a.confirmar) return { previa: true, mensagem: "Nada foi cancelado. Confirme com o cliente.", pedido: resumoPedido(o) };
       await admin({ action: "pedidoEstoque", id: String(o.id), acao: "cancelar" });
+      limpaCache();
       return { salvo: true, cancelado: resumoPedido({ ...o, status: "cancelled" }) };
     }
   },
