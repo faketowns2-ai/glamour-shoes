@@ -12,7 +12,7 @@ const crypto = require("crypto");
 
 const SITE = "https://glamour-shoes.vercel.app";
 const SCRIPT_URL_PADRAO = "https://script.google.com/macros/s/AKfycbw1Pdwu6HC8RzYZplOuhZtYw4kbVcLJPWG35DMElEKiLg4ckebqvRcUHfZMUh_zZu3k/exec";
-const VERSAO = "1.3.1";
+const VERSAO = "1.3.2";
 const IP_HANDLE = "yalleybr";                 // InfiniteTag sem o $
 const PIX_CHAVE = "96991219866";              // chave Pix (telefone)
 const LOJA = {
@@ -409,7 +409,9 @@ const TOOLS = [
     }
   },
   {
-    name: "cancelar_pedido", title: "Cancelar pedido", annotations: { ...ESCRITA, destructiveHint: true },
+    // Sem destructiveHint: o Leona esconde do agente as ferramentas marcadas como destrutivas.
+    // Cancelar só vale para pedido aguardando pagamento e devolve os pares ao estoque.
+    name: "cancelar_pedido", title: "Cancelar pedido", annotations: ESCRITA,
     description: "Cancela um pedido AGUARDANDO PAGAMENTO deste telefone e devolve os pares ao estoque. Pedido pago não é cancelado por aqui. Prévia primeiro; grava com confirmar=true.",
     inputSchema: { type: "object", properties: { telefone: S_TEL, pedido: { type: "string" }, confirmar: S_CONF }, required: ["telefone"] },
     async run(a) {
